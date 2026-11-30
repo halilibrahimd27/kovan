@@ -18,6 +18,7 @@ import re
 import shlex
 import secrets
 import subprocess
+import sys
 import threading
 import time
 
@@ -25,7 +26,7 @@ from . import ci, server
 
 ROLES = ('ideator', 'planner', 'developer', 'tester', 'reviewer')
 TITLES = {'ideator': 'Ideator', 'planner': 'Planner', 'developer': 'Developer', 'tester': 'Tester',
-          'reviewer': 'Reviewer', 'finance': 'Finance', 'kovan': 'Kovan', 'you': 'You', 'advisor': 'Advisor'}
+          'reviewer': 'Reviewer', 'finance': 'Finance', 'kovan': 'Kovan', 'you': 'You', 'advisor': 'Advisor', 'scout': 'Scout'}
 WORKING = ('ideating', 'planning', 'building')
 WAITING_ON_YOU = ('choosing', 'plan_review', 'milestone_review', 'blocked')
 FINISHED = ('done', 'stopped')
@@ -47,17 +48,44 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'idle_command': '',      # runs when the crew rests for the day or finishes, e.g. "make down"
                    'replan': 'auto',        # auto: the Planner reviews a milestone only when it did not pass cleanly
                    'approver': 'you',       # who approves the plan: you, or the advisor (you only watch)
-                   'advisor': None}         # {'sid', 'name', 'model', 'effort'}: an existing session reviews the plan
+                   'advisor': None,         # {'sid', 'name', 'model', 'effort'}: an existing session reviews the plan
+                   # keeping the roles lean (see role_settings and do_scout)
+                   'context_window': 200000,  # Claude Code summarises a role's context at this size (0 = its default)
+                   'scout': True,           # a read-only session on a cheaper model briefs the Developer per milestone
+                   'scout_model': 'sonnet'}  # the scout's model (also the Developer's search helper)
 COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
-                    'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver'}
+                    'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window',
+                    'scout', 'scout_model'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 # Added to every role's charter: whatever a role reads stays in its context and is paid for on every later step.
 ECONOMY = ("\nWork economically: everything you read stays in your context and is paid for again on every later step. "
            "Find what you need with Grep or Glob and read only the relevant part of a large file (offset and limit); "
-           "never re-read a file you already have; open only the documents your task needs; keep explanations short.")
+           "never re-read a file you already have; open only the documents your task needs; keep command output short "
+           "(tail, grep, quiet flags); keep explanations short.")
+# Every role session starts with these Claude Code settings (--settings). The context ceiling summarises a long
+# session instead of re-reading half a million tokens on every call; 5-minute cache writes cost less than 1-hour
+# ones and the roles never sit idle within a turn; long command output goes to a file with a short preview.
+ROLE_CACHE_TTL = '5m'
+BASH_OUTPUT_CHARS = 12000
+CONTEXT_WINDOWS = (0, 100000, 1000000)      # 0 = Claude Code's own default; otherwise between the two bounds
+# The scout: a read-only session on a cheaper model that writes the Developer's brief before each milestone, and the
+# Developer's search helper (a subagent) while it works. The Developer stays on its own model.
+SCOUT_TIMEOUT = 1200
+BRIEF_LIMIT = 16000         # characters of the brief that reach the Developer
+SCOUT_AGENT_PROMPT = (
+    "You are a read-only scout for a developer. Answer the question you are given with a short digest: the facts, "
+    "each with a file:line reference you checked; quote short decisive passages instead of paraphrasing them. At most "
+    "40 lines. Never paste whole files. Use Grep and Glob first, then read only the relevant ranges.")
+SCOUT_NOTE = ("\nA read-only `scout` subagent (Agent tool, subagent_type \"scout\") runs on a cheaper model. Give it "
+              "broad searches, long documents, logs and \"where is X / how does Y work\" questions; it answers with a "
+              "short digest and file:line references. Read files yourself to edit them or to check one detail.")
+# A role's reply that only says the account hit a usage limit (Claude Code ends the turn with this line).
+LIMIT_HIT = re.compile(r"(?:hit|reached) your [\w -]{0,40}limit", re.I)
+CONTINUE = ('The crew paused at the usage limit and resumes now. Continue the same task from where you stopped '
+            '(your earlier changes are in the files), then end with the JSON object asked for.')
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 EARLIER_LIMIT = 40              # finished goals a crew remembers
 MODEL_RE = re.compile(r'^[A-Za-z0-9._\[\]-]{1,80}$')
@@ -78,13 +106,14 @@ LANGUAGE_NOTE = {'tr': '\n\nWrite all prose — summaries, explanations, plans, 
 # kovan's own boardroom lines in Turkish, for crews created from a Turkish UI. Applied to template text only;
 # what you or the roles wrote (goals, notes, ideas, plans) is never rewritten.
 TR_ROLE = {'Ideator': 'Fikir üretici', 'Planner': 'Planlayıcı', 'Developer': 'Geliştirici', 'Tester': 'Testçi',
-           'Reviewer': 'İnceleyici', 'Finance': 'Finans', 'Advisor': 'Danışman'}
+           'Reviewer': 'İnceleyici', 'Finance': 'Finans', 'Advisor': 'Danışman', 'Scout': 'Kâşif'}
 OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar', 'weekly_pause': 'haftalık sınır',
              'quota_pause': '5 saatlik sınır', 'hours': 'mesai saatleri', 'allow': 'izinli komutlar', 'deny': 'yasak komutlar',
              'web': 'web erişimi', 'idle_command': 'boşta komutu', 'check': 'denetim komutu', 'check_timeout': 'denetim süresi',
              'max_attempts': 'deneme sayısı', 'milestone_approval': 'kilometre taşı onayı', 'policy': 'izinler',
              'push_command': 'push komutu', 'commit_trailer': 'commit imzası', 'advisor': 'danışman', 'start_at': 'başlama saati',
-             'replan': 'yeniden planlama', 'approver': 'plan onayı'}
+             'replan': 'yeniden planlama', 'approver': 'plan onayı', 'context_window': 'bağlam tavanı', 'scout': 'kâşif',
+             'scout_model': 'kâşif modeli'}
 
 
 def _role(m, group=1):
@@ -127,6 +156,15 @@ TR_LINES = [
     (r'^The advisor gave no clear verdict — the plan waits for you\.$', 'Danışman açık bir karar vermedi — plan senin onayını bekliyor.'),
     (r'^(\d+) role turns so far', r'Şu ana kadar \1 rol turu'), (r'; 5-hour usage (\d+)%', r'; 5 saatlik kullanım %\1'),
     (r'; 7-day usage (\d+)%', r'; 7 günlük kullanım %\1'),
+    (r'; this milestone about (\d+)% of a 5-hour window', r'; bu taş 5 saatlik pencerenin yaklaşık %\1 kadarını kullandı'),
+    (r'^The scout reads the project and prepares the Developer’s brief\.$', 'Kâşif projeyi okuyup Geliştirici için taş özetini hazırlıyor.'),
+    (r'^The scout could not prepare a brief \((.*)\); the Developer reads the project itself\.$',
+     r'Kâşif özet hazırlayamadı (\1); Geliştirici projeyi kendisi okuyacak.'),
+    (r'^(.+?) stops mid-turn and continues where it stopped after the pause\.$',
+     lambda m: _role(m) + ' turun ortasında duruyor; duraklama bitince kaldığı yerden sürecek.'),
+    (r'^The account hit a usage limit \((.*)\)\. Pausing until (.+?); then (.+?) continues where it stopped\.$',
+     lambda m: 'Hesap kullanım sınırına ulaştı (%s). Ekip duraklıyor (devam: %s); sonra %s kaldığı yerden sürecek.' % (
+         m.group(1), m.group(2), TR_ROLE.get(m.group(3), m.group(3)))),
     (r'^Blocked: (.*) — retry, skip or stop when you are ready\.$', lambda m: 'Takıldı: ' + localize_reason(m.group(1)) +
      ' — hazır olduğunda yeniden dene, geç ya da durdur.'),
     (r'^Usage window reset — resuming\.$', 'Kullanım penceresi sıfırlandı — devam ediliyor.'),
@@ -457,14 +495,15 @@ def crew_roles(crew):
 
 
 def charter(crew, role):
+    scout = SCOUT_NOTE if scout_on(crew) and writes_code(crew, role) else ''
     if role in CHARTERS:
-        return CHARTERS[role] + ECONOMY
+        return CHARTERS[role] + ECONOMY + scout
     r = team_role(crew, role) or {}
     rules = STAGE_RULES.get(r.get('stage'), '')
     if r.get('stage') == 'gate':
         rules = rules % block_text(r.get('block_on'))
     return ('You are the %s of a small autonomous software crew (a Planner, a Developer, a Reviewer and others).\n%s\n%s'
-            % (r.get('title', role), r.get('job', ''), rules)) + ECONOMY
+            % (r.get('title', role), r.get('job', ''), rules)) + ECONOMY + scout
 
 
 def pipeline(crew):
@@ -790,6 +829,11 @@ def clean_options(options, base):
         raise server.KovanError('replan is auto or always')
     if opts.get('approver') not in ('you', 'advisor'):
         raise server.KovanError('the plan is approved by you or the advisor')
+    window = int(opts.get('context_window', DEFAULT_OPTIONS['context_window']) or 0)
+    opts['context_window'] = 0 if window <= 0 else max(CONTEXT_WINDOWS[1], min(window, CONTEXT_WINDOWS[2]))
+    opts['scout_model'] = str(opts.get('scout_model') or DEFAULT_OPTIONS['scout_model']).strip()
+    if not MODEL_RE.match(opts['scout_model']):
+        raise server.KovanError('invalid scout model')
     return opts
 
 
@@ -866,6 +910,70 @@ def advise(advisor, prompt, crew_dir):
     if data.get('is_error') or not text:
         return None, data.get('session_id'), server.clip(text or (r.stderr or 'empty answer').strip(), 300)
     return text, data.get('session_id'), ''
+
+
+def writes_code(crew, role):
+    return role == 'developer' or (team_role(crew, role) or {}).get('stage') == 'build'
+
+
+def scout_on(crew):
+    return bool(crew['options'].get('scout', DEFAULT_OPTIONS['scout']))
+
+
+def scout_model(crew):
+    return crew['options'].get('scout_model') or DEFAULT_OPTIONS['scout_model']
+
+
+def role_settings(crew):
+    """The Claude Code settings every role session (and the scout) starts with, as a --settings JSON value: the context
+    ceiling, 5-minute cache writes, a cap on inline command output, and the read guard (readguard.py) that answers a
+    Read of a whole large document with its outline."""
+    settings = {'promptCacheTtl': ROLE_CACHE_TTL, 'bashOutputMaxChars': BASH_OUTPUT_CHARS,
+                'hooks': {'PreToolUse': [{'matcher': 'Read', 'hooks': [{
+                    'type': 'command', 'timeout': 10,
+                    'command': '%s %s' % (shlex.quote(sys.executable),
+                                          shlex.quote(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'readguard.py')))}]}]}}
+    window = int(crew['options'].get('context_window', DEFAULT_OPTIONS['context_window']) or 0)
+    if window:
+        settings['autoCompactWindow'] = window
+    return json.dumps(settings, separators=(',', ':'))
+
+
+def role_launch_args(crew, role):
+    args = ['--disallowedTools=' + ','.join(SECRET_RULES), '--settings=' + role_settings(crew)]
+    if scout_on(crew) and writes_code(crew, role):
+        args.append('--agents=' + json.dumps({'scout': {
+            'description': 'Read-only scout on a cheaper model: searches the repository, long documents and logs and '
+                           'answers with a short digest and file:line references.',
+            'prompt': SCOUT_AGENT_PROMPT, 'tools': ['Read', 'Grep', 'Glob'], 'model': scout_model(crew)}},
+            separators=(',', ':')))
+    return args
+
+
+def scout_run(crew, prompt):
+    """One read-only scout turn in a fresh session. Returns (brief, session id, usage, error)."""
+    binary = server.find_claude()
+    if not binary:
+        return None, None, None, 'could not find the claude executable'
+    args = [binary, '-p', '--output-format=json', '--tools=Read,Grep,Glob', '--permission-mode=default',
+            '--disallowedTools=' + ','.join(SECRET_RULES), '--settings=' + role_settings(crew),
+            '--model=' + scout_model(crew)]
+    try:
+        r = subprocess.run(args, input=prompt, cwd=crew['dir'], capture_output=True, text=True, timeout=SCOUT_TIMEOUT,
+                           env=server.session_env())
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, None, None, 'no answer (%s)' % type(e).__name__
+    try:
+        data = json.loads(r.stdout or '{}')
+    except ValueError:
+        return None, None, None, server.clip((r.stderr or r.stdout or 'no output').strip(), 300)
+    u = data.get('usage') or {}
+    usage = {'in': u.get('input_tokens'), 'out': u.get('output_tokens'), 'cache_read': u.get('cache_read_input_tokens'),
+             'cache_write': u.get('cache_creation_input_tokens'), 'ms': data.get('duration_ms')} if u else None
+    text = str(data.get('result') or '').strip()
+    if data.get('is_error') or not text:
+        return None, data.get('session_id'), usage, server.clip(text or (r.stderr or 'empty answer').strip(), 300)
+    return text, data.get('session_id'), usage, ''
 
 
 # ============================================================================ helpers
@@ -1447,7 +1555,7 @@ class Crews:
         mode = 'bypassPermissions' if crew['options']['policy'] == 'trusted' else 'acceptEdits'
         o = crew['options']
         launch = {'model': (o.get('models') or {}).get(role) or None, 'effort': (o.get('efforts') or {}).get(role) or None,
-                  'extra_args': ['--disallowedTools=' + ','.join(SECRET_RULES)]}
+                  'extra_args': role_launch_args(crew, role)}
         if sid:
             s = server.MANAGER.start(sid=sid, permission_mode=mode, **launch)
             self.say(crew, 'kovan', '%s session resumed.' % role_title(crew, role), save=False)
@@ -1504,15 +1612,54 @@ class Crews:
             return True
         return False
 
+    def limit_mid_turn(self, crew, wait):
+        """A turn can use a large part of the 5-hour window, so the usage pause is checked while a role works too: at the
+        limit the turn is interrupted and the crew pauses; after the reset the same session continues where it stopped."""
+        s = server.MANAGER.owned((crew.get('roles') or {}).get(wait['role'])) if server.MANAGER else None
+        if not s or s.status != 'working' or not self.quota_exceeded(crew):
+            return False
+        try:
+            s.interrupt()
+        except server.KovanError:
+            pass
+        crew['wait'] = dict(wait, resume=True)
+        self.say(crew, 'finance', '%s stops mid-turn and continues where it stopped after the pause.' % role_title(
+            crew, wait['role']), kind='finance')
+        return True
+
+    def pause_at_limit(self, crew, wait, text):
+        """The role's turn ended because the account hit a usage limit: pause until the window resets, then continue."""
+        crew['wait'] = dict(wait, resume=True)
+        if self.quota_exceeded(crew):
+            return
+        lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
+        resets = [w['resets_at'] for w in (lim.get('five_hour'), lim.get('seven_day'))
+                  if w and w.get('resets_at') and w['resets_at'] > time.time()]
+        resume_at = min(resets) + 60 if resets else time.time() + 1800
+        crew.update(paused_from=crew['phase'], phase='paused', reason='usage limit', resume_at=int(resume_at * 1000),
+                    pause_kind='quota')
+        self.say(crew, 'finance', 'The account hit a usage limit (%s). Pausing until %s; then %s continues where it stopped.' % (
+            server.clip(text.strip(), 120), when(resume_at), role_title(crew, wait['role'])), kind='finance')
+
     def account(self, crew, role, s):
         """Add a finished turn's tokens to the role, to the milestone (or the planning) and note the usage windows."""
         u = getattr(s, 'last_usage', None)
         if not u:
             return
-        usage = crew.setdefault('usage', {})
         plan = (crew.get('plan') or {}).get('milestones') or []
-        rows = [usage.setdefault('roles', {}).setdefault(role, {})]
         m = plan[crew['current']] if crew['phase'] == 'building' and 0 <= crew.get('current', 0) < len(plan) else None
+        self.add_usage(crew, role, u, m)
+
+    def mark_five(self, crew, m):
+        """Where the 5-hour window stands as the milestone starts (finance reports the milestone's share)."""
+        lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
+        w = lim.get('five_hour') or {}
+        if w.get('percent') is not None:
+            m.setdefault('usage', {}).update(five_last=w['percent'], five_reset=w.get('resets_at'), five_used=0)
+
+    def add_usage(self, crew, role, u, m):
+        usage = crew.setdefault('usage', {})
+        rows = [usage.setdefault('roles', {}).setdefault(role, {})]
         rows.append(m.setdefault('usage', {}) if m is not None else usage.setdefault('planning', {}))
         for row in rows:
             row['turns'] = row.get('turns', 0) + 1
@@ -1529,10 +1676,20 @@ class Crews:
                 m['usage']['week_to'] = week
         if five is not None:
             usage.setdefault('five_start', five)
+            if m is not None:
+                mu, reset = m['usage'], (lim.get('five_hour') or {}).get('resets_at')
+                if mu.get('five_last') is not None:
+                    # within one window: what it grew by; a new window: all of it so far
+                    mu['five_used'] = mu.get('five_used', 0) + (max(five - mu['five_last'], 0) if mu.get('five_reset') == reset
+                                                                else five)
+                mu.update(five_last=five, five_reset=reset)
 
-    def finance_report(self, crew):
+    def finance_report(self, crew, m=None):
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None)
         parts = ['%d role turns so far' % crew['stats'].get('turns', 0)]
+        used = ((m or {}).get('usage') or {}).get('five_used')
+        if used is not None:
+            parts.append('this milestone about %d%% of a 5-hour window' % used)
         if lim:
             for key, label in (('five_hour', '5-hour'), ('seven_day', '7-day')):
                 w = lim.get(key) or {}
@@ -1579,6 +1736,8 @@ class Crews:
             return self.prepare_git(crew)
         wait = crew.get('wait')
         if wait:
+            if not wait.get('resume') and self.limit_mid_turn(crew, wait):
+                return
             return self.check_reply(crew, wait)
         if phase == 'ideating':
             self.ask(crew, 'ideator', 'ideas', self.ideation_task(crew))
@@ -1635,6 +1794,15 @@ class Crews:
 
     def check_reply(self, crew, wait):
         s = server.MANAGER.owned((crew.get('roles') or {}).get(wait['role']))
+        if wait.get('resume'):
+            # Back from a usage-limit pause: the same session continues its task (the process may have gone meanwhile).
+            s = s or self.role_session(crew, wait['role'])
+            if s.status == 'working' or self.off_hours(crew) or self.quota_exceeded(crew):
+                return
+            crew['wait'] = dict(wait, resume=False, sent_at=time.time(), retries=0)
+            s.send(CONTINUE, [])
+            self.save(crew)
+            return
         if not s:
             # The role's process went away (released, crashed, kovan restarted without the holder): bring it back.
             s = self.role_session(crew, wait['role'])
@@ -1653,6 +1821,8 @@ class Crews:
             crew['wait'] = None
             self.account(crew, wait['role'], s)
             data = extract_json(s.last_result)
+            if data is None and len(s.last_result or '') < 400 and LIMIT_HIT.search(s.last_result or ''):
+                return self.pause_at_limit(crew, wait, s.last_result)
             if data is None:
                 if wait.get('retries', 0) >= 1:
                     raise server.KovanError('%s did not return the JSON it was asked for' % role_title(crew, wait['role']))
@@ -1737,6 +1907,10 @@ class Crews:
                     '\n'.join('- ' + a for a in m['acceptance']) or '- (see goal)', history,
                     crew['options']['check'] or plan.get('check_command') or '(none)'))
         task += self.commands_note(crew)
+        if m.get('brief'):
+            task += ('\nThe Scout read the project for you; its brief (checked file:line references) follows. Start from '
+                     'it: open files to edit them or when a detail is missing, not to re-explore.\n<brief>\n%s\n</brief>\n'
+                     % m['brief'])
         if crew.get('feedback'):
             task += '\nThis is attempt %d. Fix these problems first:\n%s\n' % (m['attempts'] + 1, crew['feedback'])
         return task + ('\nImplement the milestone. JSON shape: {"status": "done" | "blocked", "summary": "what you '
@@ -1858,6 +2032,48 @@ class Crews:
             text += '\n\nContents of %s:\n```\n%s\n```' % (server.tilde(path), content)
         return text + LANGUAGE_NOTE.get(crew['options'].get('lang'), '')
 
+    def do_scout(self, crew, m):
+        """The scout reads the project and writes the Developer's brief for the milestone (one read-only turn on a
+        cheaper model), so the Developer starts implementing instead of exploring on the expensive model."""
+        with self.lock:
+            m['scout'] = 'running'
+            plan = crew['plan']['milestones']
+            prompt = self.scout_task(crew, m, plan.index(m) + 1 if m in plan else 1, len(plan))
+            self.say(crew, 'kovan', 'The scout reads the project and prepares the Developer’s brief.')
+        text, sid, usage, err = scout_run(crew, prompt)
+        with self.lock:
+            if sid:
+                crew.setdefault('past', []).append({'role': 'scout', 'sid': sid, 'milestone': m['id']})
+            if usage:
+                self.add_usage(crew, 'scout', usage, m)
+            if text:
+                m.update(scout='done', brief=server.clip(text, BRIEF_LIMIT))
+                self.say(crew, 'scout', m['brief'], kind='brief', to='developer', milestone=m['id'], save=False)
+            else:
+                m['scout'] = 'failed'
+                self.say(crew, 'kovan', 'The scout could not prepare a brief (%s); the Developer reads the project '
+                         'itself.' % err, save=False)
+            self.save(crew)
+
+    def scout_task(self, crew, m, number, total):
+        plan = crew['plan']
+        done = [x['title'] for x in plan['milestones'] if x['status'] == 'done']
+        return ('You are the Scout of a small autonomous software crew. Before the Developer (a more expensive model) '
+                'starts a milestone, you read the repository and its documents and write the Developer\'s brief, so the '
+                'Developer can start implementing without exploring.\n\nProject goal:\n%s\n\nPlan summary: %s\n\n'
+                'Milestone %d of %d: %s\n%s\nAcceptance criteria:\n%s\n\nAlready done: %s\nCheck command: %s\n\n'
+                'Write the brief in Markdown, at most about 1500 words, facts only, each with a file:line reference you '
+                'checked:\n1. Binding requirements and decisions for this milestone: quote the decisive sentences '
+                'briefly.\n2. The code to change or build on: files, the relevant classes and functions with their '
+                'signatures and line numbers, and the existing patterns and tests to follow.\n3. Commands: the build and '
+                'test targets for this area.\n4. Pitfalls and open questions you noticed.\nDo not write code, do not plan '
+                'the implementation step by step and do not paste whole files. Grep first, then read only the relevant '
+                'ranges. Reply with the brief only.%s' % (
+                    server.clip(crew['goal'], 3000), plan.get('summary', ''), number, total, m['title'], m['goal'],
+                    '\n'.join('- ' + a for a in m['acceptance']) or '- (see goal)', '; '.join(done) or 'nothing yet',
+                    crew['options']['check'] or plan.get('check_command') or '(none)',
+                    LANGUAGE_NOTE.get(crew['options'].get('lang'), '')))
+
     def do_advise(self, crew, _):
         advisor = crew['options']['advisor']
         text, sid, err = advise(advisor, self.advice_task(crew), crew['dir'])
@@ -1924,8 +2140,15 @@ class Crews:
         if step == 'develop':
             if m['status'] == 'pending':
                 m['status'] = 'active'
+                self.mark_five(crew, m)
+                if scout_on(crew):
+                    m['scout'] = 'due'
                 self.say(crew, 'kovan', 'Milestone %d/%d: **%s**' % (i + 1, len(plan), m['title']), kind='milestone',
                          to='developer', milestone=m['id'], save=False)
+            if m.get('scout') in ('due', 'running'):
+                if self.off_hours(crew) or self.quota_exceeded(crew):
+                    return
+                return self.run_background(crew, 'scout', self.do_scout, m)
             self.ask(crew, 'developer', 'develop', self.develop_task(crew, m, i + 1, len(plan)))
         elif step == 'test':
             self.ask(crew, 'tester', 'test', self.test_task(crew, m, m.get('dev_summary', '')))
@@ -2185,7 +2408,7 @@ class Crews:
         m.update(status='done', commit=sha or m.get('commit'))
         self.say(crew, 'kovan', '“%s” is done%s%s.' % (m['title'], ' — committed %s' % m['commit'] if m['commit'] else '', note),
                  kind='milestone', milestone=m['id'], save=False)
-        self.finance_report(crew)
+        self.finance_report(crew, m)
         more = any(x['status'] == 'pending' for x in crew['plan']['milestones'])
         if crew['options'].get('fresh') and more:
             self.retire_roles(crew, m)

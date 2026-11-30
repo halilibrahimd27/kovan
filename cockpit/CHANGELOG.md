@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.6.0 — 2026-11-30
+
+Lean roles. On a real crew one milestone took about half of a 5-hour window, and about 80% of that was the
+Developer. Its context grew to 300–500k tokens because every file read and every thinking block stayed in it, and
+every call re-read all of it. Replayed on that crew's transcripts, the context ceiling alone saves about 28% of the
+Developer's usage, and the ceiling plus a brief about 45%. Model and effort stay as you set them.
+
+- **The scout.** Before each milestone a read-only session on a cheaper model (`sonnet` by default) reads the project
+  and writes the Developer's brief: binding decisions quoted with file:line, the code to change, commands and
+  pitfalls. The brief goes into the Developer's task and into the boardroom. The Developer also gets the scout as a
+  subagent for broad searches. If the scout fails, the milestone goes on without a brief.
+- **A context ceiling for every role** (200k by default; 150k–500k or Claude Code's default). Claude Code summarises
+  a session at that size instead of re-reading half a million tokens on every call.
+- **5-minute cache writes and short command output** for role sessions (`promptCacheTtl: 5m`,
+  `bashOutputMaxChars: 12000`). The 1-hour cache writes Claude Code uses on a subscription cost more, and roles do
+  not sit idle within a turn.
+- **Read guard.** A Read of a whole document over 30 KB is answered with the document's outline (headings with line
+  numbers), so the role reads the part it needs. Source files are never refused. The hook fails open.
+- **The usage pause works within a turn.** At the 5-hour or weekly limit the running turn is interrupted and the crew
+  pauses; after the reset the same session continues where it stopped. A turn that ends with "you've hit your
+  limit" no longer blocks the crew as "did not return the JSON" (before, it asked again and then stopped).
+- Finance reports each milestone's share of the 5-hour window, and the milestone list shows it.
+
 ## 0.5.4 — 2026-11-27
 
 - **The advisor can approve the plan.** With *Who approves the plan: the advisor*, you only watch. The advisor ends

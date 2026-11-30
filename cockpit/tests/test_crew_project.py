@@ -538,3 +538,176 @@ class AdvisorTests(CrewTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LeanCrewTests(CrewTestCase):
+    """Keeping the roles lean: context ceiling, cache and output settings, the scout's brief, the read guard, the
+    usage pause in the middle of a turn, and each milestone's share of the 5-hour window."""
+
+    def to_developer(self, c, n=2):
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(n)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        return self.role(c, 'developer')
+
+    def launch_of(self, title):
+        for (_, name, _), launch in zip(server.MANAGER.started, server.MANAGER.launches):
+            if name and name.endswith(' · ' + title):
+                return launch
+        self.fail('no %s launch' % title)
+
+    def settings(self, launch):
+        arg = [a for a in launch['extra_args'] if a.startswith('--settings=')]
+        self.assertEqual(len(arg), 1)
+        return json.loads(arg[0][len('--settings='):])
+
+    def test_roles_start_lean_and_the_developer_gets_the_scout(self):
+        c = self.new(scout=True, tester=True)
+        dev = self.to_developer(c)
+        st = self.settings(self.launch_of('Developer'))
+        self.assertEqual((st['autoCompactWindow'], st['promptCacheTtl'], st['bashOutputMaxChars']), (200000, '5m', 12000))
+        hook = st['hooks']['PreToolUse'][0]
+        self.assertEqual(hook['matcher'], 'Read')
+        self.assertIn('readguard.py', hook['hooks'][0]['command'])
+        agents = [a for a in self.launch_of('Developer')['extra_args'] if a.startswith('--agents=')]
+        scout = json.loads(agents[0][len('--agents='):])['scout']
+        self.assertEqual((scout['model'], scout['tools']), ('sonnet', ['Read', 'Grep', 'Glob']))
+        self.assertIn('subagent_type "scout"', dev.sent[0])                       # the charter tells it so
+        # the brief: one scout turn before the milestone, in the Developer's task, on the board, in the usage
+        self.assertEqual(len(self.scout_calls), 1)
+        self.assertIn('Milestone 1 of 2: Step 1', self.scout_calls[0])
+        self.assertIn('<brief>\nBrief: the code lives in app.py.\n</brief>', dev.sent[0])
+        self.assertIn(('scout', 'brief', 'developer'), [(b['speaker'], b['kind'], b['to']) for b in c['board']])
+        self.assertEqual(self.crews.summary(c)['usage']['roles']['scout']['out'], 20)
+        self.assertEqual(c['plan']['milestones'][0]['scout'], 'done')
+        dev.reply(fenced({'status': 'done', 'summary': 'ok'}))
+        self.drive(c, self.waiting_on(c, 'tester'))
+        tester = self.launch_of('Tester')
+        self.assertEqual(self.settings(tester)['autoCompactWindow'], 200000)
+        self.assertFalse([a for a in tester['extra_args'] if a.startswith('--agents=')])   # only writers get the scout
+        self.assertNotIn('subagent_type "scout"', self.role(c, 'tester').sent[0])
+
+    def test_without_the_scout_and_with_claude_codes_own_window(self):
+        c = self.new(scout=False, context_window=0)
+        dev = self.to_developer(c)
+        launch = self.launch_of('Developer')
+        self.assertNotIn('autoCompactWindow', self.settings(launch))
+        self.assertFalse([a for a in launch['extra_args'] if a.startswith('--agents=')])
+        self.assertEqual(self.scout_calls, [])
+        self.assertNotIn('<brief>', dev.sent[0])
+        self.assertNotIn('subagent_type "scout"', dev.sent[0])
+
+    def test_a_failed_scout_does_not_stop_the_milestone(self):
+        crew.scout_run = lambda c, p: (None, None, None, 'no answer (TimeoutExpired)')
+        c = self.new(scout=True)
+        dev = self.to_developer(c)
+        self.assertNotIn('<brief>', dev.sent[0])
+        self.assertEqual(c['plan']['milestones'][0]['scout'], 'failed')
+        self.assertIn('The scout could not prepare a brief (no answer (TimeoutExpired)); the Developer reads the project '
+                      'itself.', [b['text'] for b in c['board']])
+
+    def test_the_options(self):
+        base = crew.DEFAULT_OPTIONS
+        self.assertEqual(crew.clean_options({'context_window': 50000}, base)['context_window'], 100000)
+        self.assertEqual(crew.clean_options({'context_window': 5000000}, base)['context_window'], 1000000)
+        self.assertEqual(crew.clean_options({'context_window': 0}, base)['context_window'], 0)
+        self.assertEqual(crew.clean_options({'scout_model': ' opus '}, base)['scout_model'], 'opus')
+        with self.assertRaises(server.KovanError):
+            crew.clean_options({'scout_model': 'opus; rm -rf /'}, base)
+        with self.assertRaises(server.KovanError):
+            crew.clean_options({'context_window': 'auto'}, base)
+        old = dict(base)                    # a crew from before these options keeps working
+        for k in ('context_window', 'scout', 'scout_model'):
+            old.pop(k)
+        self.assertIn('"autoCompactWindow":200000', crew.role_settings({'options': old}))
+        self.assertTrue({'context_window', 'scout', 'scout_model'} <= crew.EDITABLE_OPTIONS)
+
+    def test_a_usage_limit_at_the_end_of_a_turn_pauses_and_the_same_session_continues(self):
+        c = self.new()
+        dev = self.to_developer(c)
+        dev.reply("You've hit your 5-hour limit · resets 1pm (Europe/Istanbul)")
+        self.drive(c, lambda c: c['phase'] == 'paused')
+        self.assertEqual((c['reason'], c['pause_kind'], c['wait']['resume']), ('usage limit', 'quota', True))
+        self.assertGreater(c['resume_at'], crew.now_ms() + 20 * 60 * 1000)    # no reset time known: half an hour
+        self.assertEqual(len(dev.sent), 1)                                      # no "reply again with the JSON"
+        c['resume_at'] = crew.now_ms() - 1                                      # the window resets
+        self.drive(c, lambda c: len(dev.sent) == 2)
+        self.assertEqual(dev.sent[1], crew.CONTINUE)
+        self.assertIs(self.role(c, 'developer'), dev)                          # the same session
+        dev.reply(fenced({'status': 'done', 'summary': 'finished after the pause'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+
+    def test_the_usage_pause_interrupts_a_running_turn(self):
+        c = self.new(quota_pause=90)
+        dev = self.to_developer(c)
+        server.MANAGER.limit = {'five_hour': {'percent': 93, 'resets_at': time.time() + 3600}, 'seven_day': None}
+        self.drive(c, lambda c: c['phase'] == 'paused')
+        self.assertEqual((dev.interrupted, c['wait']['resume'], c['reason']), (1, True, 'usage limit'))
+        texts = [b['text'] for b in c['board']]
+        self.assertIn('Developer stops mid-turn and continues where it stopped after the pause.', texts)
+        dev.reply('[Request interrupted by user]')                             # what the interrupted turn leaves
+        server.MANAGER.limit = {'five_hour': {'percent': 3, 'resets_at': time.time() + 5 * 3600}, 'seven_day': None}
+        c['resume_at'] = crew.now_ms() - 1
+        self.drive(c, lambda c: len(dev.sent) == 2)
+        self.assertEqual(dev.sent[1], crew.CONTINUE)
+        self.assertEqual(c['phase'], 'building')
+
+    def test_each_milestone_reports_its_share_of_the_5_hour_window(self):
+        reset = time.time() + 4 * 3600
+        server.MANAGER.limit = {'five_hour': {'percent': 10, 'resets_at': reset}, 'seven_day': {'percent': 30}}
+        c = self.new()
+        dev = self.to_developer(c, n=1)
+        server.MANAGER.limit = {'five_hour': {'percent': 34, 'resets_at': reset}, 'seven_day': {'percent': 31}}
+        dev.last_usage = {'in': 1, 'out': 100, 'cache_read': 0, 'cache_write': 0, 'ms': 1}
+        dev.reply(fenced({'status': 'done', 'summary': 'ok'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        server.MANAGER.limit = {'five_hour': {'percent': 36, 'resets_at': reset}, 'seven_day': {'percent': 31}}
+        self.role(c, 'reviewer').last_usage = {'in': 1, 'out': 10, 'cache_read': 0, 'cache_write': 0, 'ms': 1}
+        self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'ok', 'commit_message': 'feat: one'}))
+        self.drive(c, lambda c: c['phase'] == 'done')
+        self.assertEqual(c['plan']['milestones'][0]['usage']['five_used'], 26)
+        self.assertTrue(any('this milestone about 26% of a 5-hour window' in b['text'] for b in c['board']))
+
+    def test_turkish_lines(self):
+        tr = {'options': {'lang': 'tr'}}
+        for en, want in (('5 role turns so far; this milestone about 26% of a 5-hour window; 5-hour usage 36%.',
+                          'Şu ana kadar 5 rol turu; bu taş 5 saatlik pencerenin yaklaşık %26 kadarını kullandı; '
+                          '5 saatlik kullanım %36.'),
+                         ('Developer stops mid-turn and continues where it stopped after the pause.',
+                          'Geliştirici turun ortasında duruyor; duraklama bitince kaldığı yerden sürecek.'),
+                         ('The scout reads the project and prepares the Developer’s brief.',
+                          'Kâşif projeyi okuyup Geliştirici için taş özetini hazırlıyor.')):
+            self.assertEqual(crew.localize(tr, en), want)
+
+
+class ReadGuardTests(unittest.TestCase):
+    def setUp(self):
+        from kovan import readguard
+        self.rg = readguard
+        self.dir = tempfile.mkdtemp(prefix='kovan-readguard-')
+
+    def write(self, name, text):
+        path = os.path.join(self.dir, name)
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(text)
+        return path
+
+    def test_a_whole_large_document_is_answered_with_its_outline(self):
+        doc = ''.join('## KR-%d Karar\n\n%s\n\n' % (i, 'Gerekçe metni. ' * 60) for i in range(1, 41))
+        path = self.write('kararlar.md', doc)
+        out = self.rg.decide({'tool_name': 'Read', 'tool_input': {'file_path': path}})
+        hso = out['hookSpecificOutput']
+        self.assertEqual((hso['hookEventName'], hso['permissionDecision']), ('PreToolUse', 'deny'))
+        self.assertIn('1: ## KR-1 Karar', hso['permissionDecisionReason'])
+        self.assertIn('Read with offset and limit', hso['permissionDecisionReason'])
+        # a part of it, a small document, source code and other tools go through
+        self.assertIsNone(self.rg.decide({'tool_name': 'Read', 'tool_input': {'file_path': path, 'offset': 10, 'limit': 40}}))
+        self.assertIsNone(self.rg.decide({'tool_name': 'Read', 'tool_input': {'file_path': self.write('a.md', '# a\n')}}))
+        big_java = self.write('Big.java', 'class Big {}\n' * 5000)
+        self.assertIsNone(self.rg.decide({'tool_name': 'Read', 'tool_input': {'file_path': big_java}}))
+        self.assertIsNone(self.rg.decide({'tool_name': 'Grep', 'tool_input': {'pattern': 'x'}}))
+        self.assertIsNone(self.rg.decide({'tool_name': 'Read', 'tool_input': {'file_path': '/nonexistent/x.md'}}))
+
+    def test_it_fails_open(self):
+        r = subprocess.run([sys.executable, self.rg.__file__], input='not json', capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout), (0, ''))

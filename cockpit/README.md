@@ -177,7 +177,25 @@ and most can be changed later under **Settings → Edit** on the crew page:
   finishes) and the crew goes on at the next start. A **start time** makes a crew wait until then; its branch is
   made when it starts, from what the base branch is at that moment.
 - **Usage pauses.** A crew pauses when the 5-hour window reaches 90% or the weekly window reaches 95% (both can
-  be changed), and goes on when the window resets.
+  be changed), and goes on when the window resets. This is checked while a role works too: one long turn can use a
+  large part of a 5-hour window, so at the limit the turn is interrupted, and after the reset the same session
+  continues where it stopped. A turn that ends with Claude Code's "you've hit your limit" pauses the same way.
+- **Lean roles** (on by default). Measured on a real crew, the Developer used about 80% of everything. Its context
+  grew to 300–500k tokens in a milestone, because every file it read and every thinking block stayed in it, and
+  every call re-read all of it. So every role session starts with:
+  - a **context ceiling** (200k by default, `autoCompactWindow`): Claude Code summarises the session at that size;
+  - **5-minute cache writes** (`promptCacheTtl`), which cost less than the 1-hour default. A role never sits idle
+    within a turn;
+  - **short command output** (`bashOutputMaxChars` 12,000): longer output goes to a file with a preview;
+  - a **read guard**: a Read of a whole large document (over 30 KB of Markdown, text, logs or JSON) is answered with
+    its outline, headings with line numbers, so the role reads only the part it needs. Source files are not
+    affected.
+- **The scout** (on by default). Before each milestone a read-only session on a cheaper model (`sonnet`) reads the
+  project and writes the Developer's brief: the decisions that bind the milestone, quoted with file:line, the code
+  to change with signatures, the commands and the pitfalls. The brief goes into the Developer's task and into the
+  boardroom. The Developer starts implementing instead of exploring on its own, more expensive model. While it
+  works it can also hand broad searches to the same scout as a subagent. If the scout fails, the Developer simply
+  reads the project itself. Its model, or switching it off, is in the crew's settings.
 - **Allowed and denied commands.** Patterns that roles may run without asking you, one per line. `*` is a glob
   within a word, `**` stands for any arguments, and a URL must be written in the pattern itself:
   `curl ** http://127.0.0.1:18080* **` reaches that port and nothing else. Denied patterns always ask you.
@@ -193,7 +211,8 @@ and most can be changed later under **Settings → Edit** on the crew page:
   With *Who approves the plan: the advisor* it decides instead of you: it may send the plan back to the Planner up to
   three times, then the crew starts by itself (or the plan waits for you when there is no clear verdict).
 - **Usage.** The crew page shows each role's turns, output tokens, cache reads, context size and time, plus how
-  the weekly window moved. Each milestone shows its own share.
+  the weekly window moved. Each milestone shows its own share, and finance reports how much of a 5-hour window it
+  took (other sessions on the account count too).
 
 ### Moving a session from VS Code to kovan
 

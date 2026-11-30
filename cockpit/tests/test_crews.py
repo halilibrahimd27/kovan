@@ -97,14 +97,24 @@ class CrewTestCase(unittest.TestCase):
         self.state = os.path.join(self.tmp, 'state')
         self.work = os.path.join(self.tmp, 'work')
         self.crews = crew.Crews(self.state)
+        # The scout is a real `claude -p` run; tests never spend tokens: a canned brief stands in for it.
+        self.scout_calls, self.saved_scout = [], crew.scout_run
+
+        def fake_scout(c, prompt):
+            self.scout_calls.append(prompt)
+            return ('Brief: the code lives in app.py.', None,
+                    {'in': 10, 'out': 20, 'cache_read': 0, 'cache_write': 100, 'ms': 5}, '')
+        crew.scout_run = fake_scout
 
     def tearDown(self):
         server.MANAGER, server.STORE = self.saved
+        crew.scout_run = self.saved_scout
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     # ---- helpers
     def new(self, **opts):
-        options = {'check': '%s -c "import sys; sys.exit(0)"' % PY, 'plan_approval': False, 'replan': 'always'}
+        options = {'check': '%s -c "import sys; sys.exit(0)"' % PY, 'plan_approval': False, 'replan': 'always',
+                   'scout': False}      # the scout has its own tests (test_crew_project.LeanCrewTests)
         options.update(opts)
         return self.crews.create('Test crew', 'Build a tiny thing.', '', 'goal', self.work, options)
 
@@ -463,7 +473,8 @@ class CrewTeamTests(CrewTestCase):
     """Extra roles (ready-made and your own), crew templates and the reviewed-tree guarantee."""
 
     def team_crew(self, team=None, template=None, **opts):
-        options = {'check': '%s -c "import sys; sys.exit(0)"' % PY, 'plan_approval': False, 'replan': 'always'}
+        options = {'check': '%s -c "import sys; sys.exit(0)"' % PY, 'plan_approval': False, 'replan': 'always',
+                   'scout': False}      # the scout has its own tests (test_crew_project.LeanCrewTests)
         options.update(opts)
         return self.crews.create('Team crew', 'Build a tiny thing.', '', 'goal', self.work, options,
                                  template=template, team=team)
