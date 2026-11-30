@@ -924,10 +924,31 @@ def scout_model(crew):
     return crew['options'].get('scout_model') or DEFAULT_OPTIONS['scout_model']
 
 
+def deny_rules(patterns):
+    """The crew's denied command patterns as Claude Code permission rules (``Bash(docker compose * config *)``).
+    Claude Code enforces deny rules in every permission mode — with the Trusted policy kovan never sees a command, so
+    without them the deny list would not apply there. Claude Code's ``*`` also matches spaces, so a rule is never
+    narrower than its pattern; each ``**`` (any number of arguments, also none) gives a variant with and without it."""
+    rules = []
+    for p in patterns or ():
+        tokens = [t if t == '**' else re.sub(r'\*+', '*', re.sub(r'\[[^\]]*\]|\?', '*', t)) for t in p.split()]
+        if any(c in p for c in '(),'):
+            continue
+        variants = [[]]
+        for t in tokens:
+            variants = [v + [x] for v in variants for x in ((None, '*') if t == '**' else (t,))]
+        for v in variants[:16]:
+            body = ' '.join(x for x in v if x)
+            rule = 'Bash(%s)' % body
+            if body and rule not in rules:
+                rules.append(rule)
+    return rules
+
+
 def role_settings(crew):
     """The Claude Code settings every role session (and the scout) starts with, as a --settings JSON value: the context
-    ceiling, 5-minute cache writes, a cap on inline command output, and the read guard (readguard.py) that answers a
-    Read of a whole large document with its outline."""
+    ceiling, 5-minute cache writes, a cap on inline command output, the read guard (readguard.py) that answers a Read
+    of a whole large document with its outline, and the crew's denied commands as deny rules."""
     settings = {'promptCacheTtl': ROLE_CACHE_TTL, 'bashOutputMaxChars': BASH_OUTPUT_CHARS,
                 'hooks': {'PreToolUse': [{'matcher': 'Read', 'hooks': [{
                     'type': 'command', 'timeout': 10,
@@ -936,6 +957,9 @@ def role_settings(crew):
     window = int(crew['options'].get('context_window', DEFAULT_OPTIONS['context_window']) or 0)
     if window:
         settings['autoCompactWindow'] = window
+    deny = deny_rules(crew['options'].get('deny'))
+    if deny:
+        settings['permissions'] = {'deny': deny}
     return json.dumps(settings, separators=(',', ':'))
 
 

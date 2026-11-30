@@ -198,7 +198,9 @@ and most can be changed later under **Settings → Edit** on the crew page:
   reads the project itself. Its model, or switching it off, is in the crew's settings.
 - **Allowed and denied commands.** Patterns that roles may run without asking you, one per line. `*` is a glob
   within a word, `**` stands for any arguments, and a URL must be written in the pattern itself:
-  `curl ** http://127.0.0.1:18080* **` reaches that port and nothing else. Denied patterns always ask you.
+  `curl ** http://127.0.0.1:18080* **` reaches that port and nothing else. Denied patterns always ask you. They
+  also go to every role session as Claude Code deny rules, so with the Trusted policy, where nothing asks, those
+  commands are refused.
 - **Branch, push command and commit trailer**, e.g. `feature/m1-sso`, your own push script with `{branch}`, and a
   `Co-Authored-By:` line. With a push command the crew pushes after every milestone. At the end it gives you a
   link that opens the merge or pull request with the branches filled in; opening it is up to you.

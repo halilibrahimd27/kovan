@@ -788,6 +788,7 @@ const TR={
   'The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)':'Kâşif her kilometre taşından önce Geliştiriciye özet hazırlar (projeyi daha ucuz bir model okur; Geliştirici ona arama da yaptırabilir)',
   'Scout model':'Kâşif modeli','Scout':'Kâşif','brief':'taş özeti','reads the project and briefs the Developer (cheaper model)':'projeyi okur, Geliştiriciye özet hazırlar (daha ucuz model)',
   'Context ceiling and scout':'Bağlam tavanı ve kâşif','before every milestone':'her kilometre taşından önce','off':'kapalı','summarised at':'şu boyutta özetlenir:',
+  'always ask you, even when allowed above; with Trusted they are refused':'yukarıda izinli olsa bile sana sorulur; Güvenilir kipte reddedilir',
   'Advisor brief':'Danışmanın görevi','what it should check; optional':'neye bakacağı; isteğe bağlı',
   'Advisor':'Danışman','advisor':'danışman','one of your sessions reviews the plan (forked, once)':'oturumlarından biri planı gözden geçirir (çatallanarak, bir kez)','Advisor model':'Danışman modeli','Advisor effort':'Danışman eforu','none':'yok',
   'reviews the plan before you approve it':'planı sen onaylamadan önce gözden geçirir','reading the plan…':'planı okuyor…',
@@ -1916,7 +1917,7 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
   out+='<div class="row2">'+(create||c_scheduled(o)?'<label>Start at <small>empty = now</small><input name="start_at" type="datetime-local" value="'+(o.start_at?localDT(o.start_at):'')+'"></label>':'')+
     '<label>Weekly pause %<input name="weekly_pause" type="number" min="50" max="100" value="'+(o.weekly_pause||95)+'"></label>'+(create?'':'<label>Usage pause % (5 hours)<input name="quota_pause" type="number" min="50" max="100" value="'+(o.quota_pause||90)+'"></label>')+'</div>';
   out+='<label>Allowed commands <small>one pattern per line; ** = any arguments; URLs must be written in the pattern</small><textarea name="allow" rows="4" spellcheck="false" placeholder="make **\ncurl ** http://127.0.0.1:18080* **">'+esc((o.allow||[]).join('\n'))+'</textarea></label>';
-  out+='<label>Denied commands <small>always ask you, even when allowed above</small><textarea name="deny" rows="2" spellcheck="false" placeholder="docker compose ** config **">'+esc((o.deny||[]).join('\n'))+'</textarea></label>';
+  out+='<label>Denied commands <small>always ask you, even when allowed above; with Trusted they are refused</small><textarea name="deny" rows="2" spellcheck="false" placeholder="docker compose ** config **">'+esc((o.deny||[]).join('\n'))+'</textarea></label>';
   out+='<div class="row2">'+(create?'<label>Branch <small>optional, e.g. feature/m1-sso</small>'+inp('branch',o.branch,'')+'</label>':'')+'<label>Push command <small>{branch} = the crew’s branch</small>'+inp('push_command',o.push_command,'git push origin {branch}')+'</label></div>';
   out+='<div class="row2"><label>Commit trailer <small>added to every commit</small>'+inp('commit_trailer',o.commit_trailer,'Co-Authored-By: …')+'</label><label>Idle command <small>end of the day and at the end</small>'+inp('idle_command',o.idle_command,'make down')+'</label></div>';
   const fresh=o.advisor&&!a.sid;

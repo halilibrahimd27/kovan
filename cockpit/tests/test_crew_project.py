@@ -711,3 +711,22 @@ class ReadGuardTests(unittest.TestCase):
     def test_it_fails_open(self):
         r = subprocess.run([sys.executable, self.rg.__file__], input='not json', capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout), (0, ''))
+
+
+class DenyRuleTests(CrewTestCase):
+    def test_denied_patterns_become_claude_code_deny_rules(self):
+        self.assertEqual(crew.deny_rules(['docker compose ** config **']), [
+            'Bash(docker compose config)', 'Bash(docker compose config *)', 'Bash(docker compose * config)',
+            'Bash(docker compose * config *)'])
+        self.assertEqual(crew.deny_rules(['ssh **', 'curl ** http://127.0.0.1:1808[0-5]*']), [
+            'Bash(ssh)', 'Bash(ssh *)', 'Bash(curl http://127.0.0.1:1808*)', 'Bash(curl * http://127.0.0.1:1808*)'])
+        self.assertEqual(crew.deny_rules(['weird (pattern)', 'a,b']), [])              # would break the rule syntax
+        self.assertEqual(crew.deny_rules([]), [])
+
+    def test_every_role_gets_them_whatever_the_policy(self):
+        c = self.new(policy='trusted', deny=['printenv **'])
+        self.drive(c, self.waiting_on(c, 'planner'))
+        launch = server.MANAGER.launches[-1]
+        st = json.loads([a for a in launch['extra_args'] if a.startswith('--settings=')][0][len('--settings='):])
+        self.assertEqual(st['permissions']['deny'], ['Bash(printenv)', 'Bash(printenv *)'])
+        self.assertNotIn('permissions', json.loads(crew.role_settings({'options': {}})))

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 — 2026-11-30
+
+- **Denied commands now apply with the Trusted policy.** With Trusted, Claude Code never asks, so kovan never saw a
+  command and a crew's deny list had no effect. Each denied pattern now also goes to every role session as a Claude
+  Code deny rule (`docker compose ** config **` → `Bash(docker compose * config *)` and its variants). Claude Code
+  refuses those commands in every permission mode. A rule is never narrower than its pattern.
+
 ## 0.6.0 — 2026-11-30
 
 Lean roles. On a real crew one milestone took about half of a 5-hour window, and about 80% of that was the
