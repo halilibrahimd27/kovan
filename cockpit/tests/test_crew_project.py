@@ -730,3 +730,23 @@ class DenyRuleTests(CrewTestCase):
         st = json.loads([a for a in launch['extra_args'] if a.startswith('--settings=')][0][len('--settings='):])
         self.assertEqual(st['permissions']['deny'], ['Bash(printenv)', 'Bash(printenv *)'])
         self.assertNotIn('permissions', json.loads(crew.role_settings({'options': {}})))
+
+
+class PauseTests(CrewTestCase):
+    def test_a_pause_stops_the_running_turn_and_resume_continues_it(self):
+        c = self.new()
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(1)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        dev = self.role(c, 'developer')
+        self.crews.act(c['id'], 'pause', '', None, False)
+        self.assertEqual((c['phase'], dev.interrupted, c['wait']['resume']), ('paused', 1, True))
+        dev.reply('[Request interrupted by user]')
+        for _ in range(5):
+            self.crews.tick()
+        self.assertEqual(len(dev.sent), 1)                       # nothing happens while paused
+        self.crews.act(c['id'], 'resume', '', None, False)
+        self.drive(c, lambda c: len(dev.sent) == 2)
+        self.assertEqual(dev.sent[1], crew.CONTINUE)              # the same session goes on, no "reply with the JSON"
+        dev.reply(fenced({'status': 'done', 'summary': 'ok'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))

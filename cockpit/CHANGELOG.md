@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.2 — 2026-11-30
+
+- **Pause stops the running turn.** Before, a pause only kept new turns from starting, so a long Developer turn went
+  on using the usage window. Now it is interrupted, and on resume the same session continues where it stopped (a turn
+  that had already finished is used as it is).
+- **No "page is out of date" after kovan restarts.** The page fetches the new token from its own origin and sends
+  again, instead of refusing to send until you reload.
+
 ## 0.6.1 — 2026-11-30
 
 - **Denied commands now apply with the Trusted policy.** With Trusted, Claude Code never asks, so kovan never saw a

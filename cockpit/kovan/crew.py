@@ -1443,6 +1443,13 @@ class Crews:
                 self.say(crew, 'you', 'Skip “%s”.' % plan[crew['current']]['title'], kind='decision', save=False)
                 self.advance_milestone(crew)
             elif action == 'pause' and phase not in FINISHED + ('paused',):
+                # A pause stops the turn that is running too (it may use a large part of a usage window); on resume the
+                # same session continues where it stopped.
+                wait = crew.get('wait')
+                s = server.MANAGER.owned((crew.get('roles') or {}).get(wait['role'])) if wait and server.MANAGER else None
+                if s and s.status == 'working':
+                    self.interrupt_active(crew)
+                    crew['wait'] = dict(wait, resume=True)
                 crew.update(paused_from=phase, phase='paused', reason='paused by you', resume_at=None, pause_kind=None)
                 self.say(crew, 'you', 'Pause.', kind='decision')
             elif action == 'resume' and phase == 'paused':
@@ -1823,10 +1830,12 @@ class Crews:
             s = s or self.role_session(crew, wait['role'])
             if s.status == 'working' or self.off_hours(crew) or self.quota_exceeded(crew):
                 return
-            crew['wait'] = dict(wait, resume=False, sent_at=time.time(), retries=0)
-            s.send(CONTINUE, [])
-            self.save(crew)
-            return
+            if not (s.last_result_at and s.last_result_at >= wait['sent_at'] and extract_json(s.last_result) is not None):
+                crew['wait'] = dict(wait, resume=False, sent_at=time.time(), retries=0)
+                s.send(CONTINUE, [])
+                self.save(crew)
+                return
+            wait = crew['wait'] = dict(wait, resume=False)     # the turn had finished before it was stopped: use it
         if not s:
             # The role's process went away (released, crashed, kovan restarted without the holder): bring it back.
             s = self.role_session(crew, wait['role'])

@@ -753,7 +753,7 @@ a.btn,a.btn:visited{color:var(--text);text-decoration:none;display:inline-flex;a
 <script>
 'use strict';
 window.addEventListener('error',e=>{window.__errors=(window.__errors||[]).concat(String(e.message));});
-const TOKEN='__TOKEN__';
+let TOKEN='__TOKEN__';
 const COLORS=['#d97757','#4f8fdc','#2fa872','#a979d6','#cf9a2e','#2fabb3','#d9668f','#7f9a2f','#8193ad','#c0703a','#5c7ae0','#b05fb8'];
 const STATUS={working:['Working','busy'],awaiting:['Needs your answer','ask'],starting:['Starting','idle'],your_turn:['Your turn','wait'],idle:['Idle','idle'],closed:['Closed','off'],other:['Waiting','wait']};
 const PLACE={kovan:'In kovan',vscode:'In VS Code',elsewhere:'Elsewhere',closed:'Closed',archive:'Archive'};
@@ -1104,7 +1104,9 @@ function md(src){const L=String(src||'').split('\n'),o=[];let code=null,list=nul
 
 /* ---------------- server */
 async function get(path){const r=await fetch(path);let j={};try{j=await r.json();}catch(e){}if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
-async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Kovan-Token':TOKEN},body:JSON.stringify(body)});let j={};try{j=await r.json();}catch(e){}if(r.status===403&&j.error==='forbidden')throw new Error('this page is out of date (kovan restarted) — reload it');if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
+// After kovan restarts it has a new token: the page fetches it from its own origin (like a reload would) and retries once.
+async function freshToken(){try{const m=(await (await fetch('/',{cache:'no-store'})).text()).match(/let TOKEN='([0-9a-f]{32,})'/);if(m&&m[1]!==TOKEN){TOKEN=m[1];return true;}}catch(e){}return false;}
+async function post(path,body,again){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Kovan-Token':TOKEN},body:JSON.stringify(body)});let j={};try{j=await r.json();}catch(e){}if(r.status===403&&j.error==='forbidden'){if(!again&&await freshToken())return post(path,body,true);throw new Error('this page is out of date (kovan restarted) — reload it');}if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
 
 /* ---------------- toasts, notifications, confirm */
 function toast(title,text,sid,kind){
