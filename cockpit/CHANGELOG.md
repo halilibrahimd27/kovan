@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.3 — 2026-11-30
+
+- **Working hours end on time.** At the end of the working hours a running turn stops. At the next start the same
+  session continues where it stopped. A night shift such as 02:00–08:00 never runs into your day.
+- **A limit that resets within the working hours resumes the crew right then.** For example, a full 5-hour window
+  that resets at 03:00 restarts a 02:00–08:00 crew at 03:00, so the night is not lost. A reset after the end waits
+  for the next start, and the boardroom says when that is.
+
 ## 0.6.2 — 2026-11-30
 
 - **Pause stops the running turn.** Before, a pause only kept new turns from starting, so a long Developer turn went

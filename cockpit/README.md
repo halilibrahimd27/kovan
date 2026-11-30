@@ -173,8 +173,9 @@ and most can be changed later under **Settings → Edit** on the crew page:
   new session, so the context stays small instead of growing with every milestone. The task carries what is
   already done (titles, commits, summaries), and the code and git history carry the rest. The Planner keeps its
   session.
-- **Working hours.** Choose days and a start and end time. After the end no new turn starts (a running one
-  finishes) and the crew goes on at the next start. A **start time** makes a crew wait until then; its branch is
+- **Working hours.** Choose days and a start and end time, e.g. 02:00–08:00 every night so a crew never uses your
+  limits while you work. At the end a running turn stops, and at the next start the same session continues where it
+  stopped. A **start time** makes a crew wait until then; its branch is
   made when it starts, from what the base branch is at that moment.
 - **Usage pauses.** A crew pauses when the 5-hour window reaches 90% or the weekly window reaches 95% (both can
   be changed), and goes on when the window resets. This is checked while a role works too: one long turn can use a

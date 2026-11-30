@@ -750,3 +750,52 @@ class PauseTests(CrewTestCase):
         self.assertEqual(dev.sent[1], crew.CONTINUE)              # the same session goes on, no "reply with the JSON"
         dev.reply(fenced({'status': 'done', 'summary': 'ok'}))
         self.drive(c, self.waiting_on(c, 'reviewer'))
+
+
+class NightShiftTests(CrewTestCase):
+    def test_the_end_of_the_working_hours_stops_a_running_turn(self):
+        c = self.new()
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(1)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        dev = self.role(c, 'developer')
+        now = time.localtime()
+        ended = '%02d:%02d' % divmod(max(now.tm_hour * 60 + now.tm_min - 1, 1), 60)
+        self.crews.update_options(c['id'], {'hours': {'days': list(range(7)), 'start': '00:00', 'end': ended}})
+        self.drive(c, lambda c: c['phase'] == 'paused')
+        self.assertEqual((c['pause_kind'], dev.interrupted, c['wait']['resume']), ('hours', 1, True))
+        self.assertIn('Developer stops at the end of the working hours and continues where it stopped at the next start.',
+                      [b['text'] for b in c['board']])
+        dev.reply('[Request interrupted by user]')
+        self.crews.update_options(c['id'], {'hours': None})
+        c['resume_at'] = crew.now_ms() - 1                                     # the next start
+        self.drive(c, lambda c: len(dev.sent) == 2)
+        self.assertEqual(dev.sent[1], crew.CONTINUE)
+
+    def test_a_limit_that_resets_within_the_working_hours_resumes_the_same_night(self):
+        now = time.time()
+        lt = time.localtime(now)
+        start = '%02d:%02d' % divmod(max(lt.tm_hour * 60 + lt.tm_min - 30, 0), 60)
+        end = '%02d:%02d' % divmod(min(lt.tm_hour * 60 + lt.tm_min + 120, 23 * 60 + 59), 60)
+        hours = {'days': list(range(7)), 'start': start, 'end': end}
+        if start == '00:00' or end == '23:59':
+            self.skipTest('too close to midnight for this scenario')
+        c = self.new(hours=hours)
+        server.MANAGER.limit = {'five_hour': {'percent': 100, 'resets_at': now + 3600}, 'seven_day': {'percent': 20}}
+        self.crews.tick()
+        self.assertEqual((c['phase'], c['pause_kind']), ('paused', 'quota'))
+        self.assertEqual(c['resume_at'], int((now + 3600) * 1000))                # the reset is within the hours: then
+        server.MANAGER.limit = {'five_hour': {'percent': 0, 'resets_at': now + 5 * 3600}, 'seven_day': {'percent': 20}}
+        c['resume_at'] = crew.now_ms() - 1                                      # the window resets
+        self.drive(c, self.waiting_on(c, 'planner'))                           # … and the crew starts by itself
+
+    def test_a_limit_that_resets_after_the_working_hours_waits_for_the_next_start(self):
+        now = time.time()
+        lt = time.localtime(now)
+        if lt.tm_hour * 60 + lt.tm_min > 22 * 60:
+            self.skipTest('too close to midnight for this scenario')
+        hours = {'days': list(range(7)), 'start': '00:00', 'end': '%02d:%02d' % divmod(lt.tm_hour * 60 + lt.tm_min + 30, 60)}
+        c = self.new(hours=hours)
+        server.MANAGER.limit = {'five_hour': {'percent': 100, 'resets_at': now + 3 * 3600}, 'seven_day': {'percent': 20}}
+        self.crews.tick()
+        self.assertEqual(c['resume_at'], int(crew.next_open(hours, now + 3 * 3600) * 1000))

@@ -160,6 +160,8 @@ TR_LINES = [
     (r'^The scout reads the project and prepares the Developer’s brief\.$', 'Kâşif projeyi okuyup Geliştirici için taş özetini hazırlıyor.'),
     (r'^The scout could not prepare a brief \((.*)\); the Developer reads the project itself\.$',
      r'Kâşif özet hazırlayamadı (\1); Geliştirici projeyi kendisi okuyacak.'),
+    (r'^(.+?) stops at the end of the working hours and continues where it stopped at the next start\.$',
+     lambda m: _role(m) + ' mesai bitince turun ortasında durdu; bir sonraki mesai başında kaldığı yerden sürecek.'),
     (r'^(.+?) stops mid-turn and continues where it stopped after the pause\.$',
      lambda m: _role(m) + ' turun ortasında duruyor; duraklama bitince kaldığı yerden sürecek.'),
     (r'^The account hit a usage limit \((.*)\)\. Pausing until (.+?); then (.+?) continues where it stopped\.$',
@@ -1633,8 +1635,13 @@ class Crews:
             w = lim.get(key) or {}
             if w.get('percent') is None or w['percent'] < crew['options'].get(opt, 100):
                 continue
-            # Never resume sooner than a minute from now; without a reset time, look again in ten minutes.
+            # Never resume sooner than a minute from now; without a reset time, look again in ten minutes. A reset
+            # within the working hours resumes the crew right then (the night is not lost); one outside them waits
+            # for the next start.
             resume_at = max(w['resets_at'], time.time() + 60) if w.get('resets_at') else time.time() + 600
+            hours = crew['options'].get('hours')
+            if hours and not in_hours(hours, resume_at):
+                resume_at = next_open(hours, resume_at)
             crew.update(paused_from=crew['phase'], phase='paused', reason='usage limit',
                         resume_at=int(resume_at * 1000), pause_kind='quota')
             self.say(crew, 'finance', 'Pausing: the %s usage window is at %d%% (limit %d%%).%s' % (
@@ -1643,19 +1650,27 @@ class Crews:
             return True
         return False
 
-    def limit_mid_turn(self, crew, wait):
-        """A turn can use a large part of the 5-hour window, so the usage pause is checked while a role works too: at the
-        limit the turn is interrupted and the crew pauses; after the reset the same session continues where it stopped."""
+    def stop_mid_turn(self, crew, wait):
+        """Working hours and usage limits are checked while a role works too (one turn can run long and use a large part
+        of the 5-hour window): at the end of the working hours or at the limit the turn is interrupted and the crew
+        pauses; at the next start, or after the reset, the same session continues where it stopped."""
         s = server.MANAGER.owned((crew.get('roles') or {}).get(wait['role'])) if server.MANAGER else None
-        if not s or s.status != 'working' or not self.quota_exceeded(crew):
+        if not s or s.status != 'working':
             return False
+        if in_hours(crew['options'].get('hours')):
+            if not self.quota_exceeded(crew):
+                return False
+            line, kind = '%s stops mid-turn and continues where it stopped after the pause.', 'finance'
+        else:
+            line, kind = '%s stops at the end of the working hours and continues where it stopped at the next start.', 'status'
         try:
             s.interrupt()
         except server.KovanError:
             pass
         crew['wait'] = dict(wait, resume=True)
-        self.say(crew, 'finance', '%s stops mid-turn and continues where it stopped after the pause.' % role_title(
-            crew, wait['role']), kind='finance')
+        if kind == 'status':
+            self.off_hours(crew)
+        self.say(crew, kind if kind == 'finance' else 'kovan', line % role_title(crew, wait['role']), kind=kind)
         return True
 
     def pause_at_limit(self, crew, wait, text):
@@ -1767,7 +1782,7 @@ class Crews:
             return self.prepare_git(crew)
         wait = crew.get('wait')
         if wait:
-            if not wait.get('resume') and self.limit_mid_turn(crew, wait):
+            if not wait.get('resume') and self.stop_mid_turn(crew, wait):
                 return
             return self.check_reply(crew, wait)
         if phase == 'ideating':

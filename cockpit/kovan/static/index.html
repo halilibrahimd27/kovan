@@ -777,7 +777,7 @@ const TR={
   'Fresh sessions every milestone (smaller context, fewer tokens)':'Her kilometre taşında taze oturum (küçük bağlam, daha az token)',
   'Every role may search and read the web':'Her rol web’de arayıp okuyabilir','Work only during working hours':'Yalnız mesai saatlerinde çalış',
   'Mon':'Pzt','Tue':'Sal','Wed':'Çar','Thu':'Per','Fri':'Cum','Sat':'Cmt','Sun':'Paz',
-  'After the end of the day no new turn starts (a running one finishes); the crew goes on at the next start.':'Mesai bitince yeni tur başlamaz (süren tur biter); ekip bir sonraki mesai başında devam eder.',
+  'At the end of the working hours a running turn stops; the crew goes on where it stopped at the next start.':'Mesai bitince süren tur durur; ekip bir sonraki mesai başında kaldığı yerden sürer.',
   'Start at':'Başlama zamanı','empty = now':'boş = hemen','Weekly pause %':'Haftalık duraklama %','Usage pause % (5 hours)':'Kullanım duraklama % (5 saat)',
   'Allowed commands':'İzinli komutlar','one pattern per line; ** = any arguments; URLs must be written in the pattern':'her satıra bir desen; ** = herhangi argümanlar; adresler desende açıkça yazılmalı',
   'Denied commands':'Yasak komutlar','always ask you, even when allowed above':'yukarıda izinli olsa bile her zaman sana sorulur',
@@ -1915,7 +1915,7 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
     '<label>Scout model'+'<input name="scout_model" list="model-list" value="'+esc(o.scout_model||'sonnet')+'" autocomplete="off" spellcheck="false"></label></div>'+
     '<div class="toggles"><label class="opt"><input type="checkbox" name="scout"'+(o.scout!==false?' checked':'')+'> The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)</label></div>';
   out+='<label class="opt"><input type="checkbox" name="h_on"'+(h?' checked':'')+'> Work only during working hours</label><div class="days">'+DAYS.map(([d,l])=>'<label><input type="checkbox" name="h_day" value="'+d+'"'+((h?h.days:[0,1,2,3,4]).includes(d)?' checked':'')+'>'+esc(tt(l))+'</label>').join('')+
-    '<input name="h_start" type="time" value="'+esc(h?h.start:'09:00')+'" style="width:auto"><span>–</span><input name="h_end" type="time" value="'+esc(h?h.end:'17:00')+'" style="width:auto"></div><small class="muted">After the end of the day no new turn starts (a running one finishes); the crew goes on at the next start.</small>';
+    '<input name="h_start" type="time" value="'+esc(h?h.start:'09:00')+'" style="width:auto"><span>–</span><input name="h_end" type="time" value="'+esc(h?h.end:'17:00')+'" style="width:auto"></div><small class="muted">At the end of the working hours a running turn stops; the crew goes on where it stopped at the next start.</small>';
   out+='<div class="row2">'+(create||c_scheduled(o)?'<label>Start at <small>empty = now</small><input name="start_at" type="datetime-local" value="'+(o.start_at?localDT(o.start_at):'')+'"></label>':'')+
     '<label>Weekly pause %<input name="weekly_pause" type="number" min="50" max="100" value="'+(o.weekly_pause||95)+'"></label>'+(create?'':'<label>Usage pause % (5 hours)<input name="quota_pause" type="number" min="50" max="100" value="'+(o.quota_pause||90)+'"></label>')+'</div>';
   out+='<label>Allowed commands <small>one pattern per line; ** = any arguments; URLs must be written in the pattern</small><textarea name="allow" rows="4" spellcheck="false" placeholder="make **\ncurl ** http://127.0.0.1:18080* **">'+esc((o.allow||[]).join('\n'))+'</textarea></label>';
