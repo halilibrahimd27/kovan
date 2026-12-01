@@ -799,3 +799,158 @@ class NightShiftTests(CrewTestCase):
         server.MANAGER.limit = {'five_hour': {'percent': 100, 'resets_at': now + 3 * 3600}, 'seven_day': {'percent': 20}}
         self.crews.tick()
         self.assertEqual(c['resume_at'], int(crew.next_open(hours, now + 3 * 3600) * 1000))
+
+
+class ScanAndReportTests(CrewTestCase):
+    """Security scans kovan runs before the security gate, and the report when a working shift ends."""
+
+    def team_crew(self, team=None, work=None, **opts):
+        options = {'check': '%s -c "import sys; sys.exit(0)"' % PY, 'plan_approval': False, 'replan': 'always',
+                   'scout': False}
+        options.update(opts)
+        if work:
+            os.makedirs(work, exist_ok=True)
+        return self.crews.create('Team crew', 'Build a tiny thing.', '', 'goal', work or self.work, options, team=team)
+
+    def to_gate(self, c, name='app.py', text='x = 1\n'):
+        self.drive(c, self.waiting_on(c, 'developer'))
+        with open(os.path.join(self.work, name), 'w') as f:
+            f.write(text)
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'Wrote it.', 'files': [name]}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'Good.', 'issues': [],
+                                               'commit_message': 'feat: a'}))
+        self.drive(c, self.waiting_on(c, 'security'))
+        return self.role(c, 'security')
+
+    def scanner(self, code=1):
+        runs = os.path.join(self.tmp, 'scan-runs')
+        script = os.path.join(self.tmp, 'scan.sh')
+        with open(script, 'w') as f:
+            f.write('echo run >> "%s"\necho "Gates: secrets PASS · SAST FINDING 1"\necho "rule-x  app.py:1  a finding"\n'
+                    'exit %d\n' % (runs, code))
+        return 'sh %s' % script, runs
+
+    def runs(self, path):
+        with open(path) as f:
+            return len(f.read().split())
+
+    def test_the_security_gate_reads_the_scans_once_per_tree(self):
+        command, runs = self.scanner()
+        c = self.team_crew(team=['security'], scan_command=command)
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(1)))
+        audit = self.to_gate(c)
+        task = audit.sent[0]
+        self.assertIn('Automated security scans kovan ran on this tree (`%s`, exit code 1)' % command, task)
+        self.assertIn('rule-x  app.py:1  a finding', task)
+        self.assertLess(task.index('```diff'), task.index('Automated security scans'))   # after the diff, before the rules
+        self.assertIn(('kovan', 'check', 'security'), [(b['speaker'], b['kind'], b['to']) for b in c['board']
+                                                       if b['text'].startswith('Security scans finished (exit 1, ')])
+        self.assertIn('Gates: secrets PASS · SAST FINDING 1', [b['text'] for b in c['board']][-2])
+        self.assertEqual(self.runs(runs), 1)
+        m = c['plan']['milestones'][0]
+        self.assertIs(self.crews.run_scans(c, m, 'security', m['scan']['tree']), m['scan'])   # same tree: no new run
+        self.assertEqual(self.runs(runs), 1)
+        audit.reply(fenced({'verdict': 'changes', 'summary': 'Fix it.', 'findings': [
+            {'severity': 'high', 'file': 'app.py', 'line': 1, 'note': 'bad', 'fix': 'better'}]}))
+        self.drive(c, lambda c: len(self.role(c, 'developer').sent) == 2)
+        with open(os.path.join(self.work, 'app.py'), 'w') as f:
+            f.write('x = 2\n')
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'Fixed.', 'files': ['app.py']}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'Good.', 'issues': [],
+                                               'commit_message': 'feat: a'}))
+        self.drive(c, lambda c: len(audit.sent) == 2)
+        self.assertEqual(self.runs(runs), 2)                                    # a new tree: scanned again
+        audit.reply(fenced({'verdict': 'approve', 'summary': 'Fine.', 'findings': []}))
+        self.drive(c, lambda c: c['phase'] == 'done')
+        self.assertEqual(c['stats']['scans'], 2)
+
+    def test_scans_only_for_the_security_gate_and_the_options(self):
+        command, runs = self.scanner(0)
+        c = self.team_crew(team=['docs'], scan_command=command)
+        self.assertFalse(crew.scans_for(c, crew.team_role(c, 'docs')))
+        self.assertFalse(crew.scans_for(c, None))
+        c2 = self.team_crew(team=['security'], work=os.path.join(self.tmp, 'other'))
+        self.assertFalse(crew.scans_for(c2, crew.team_role(c2, 'security')))  # no command: no scans
+        o = crew.clean_options({'scan_command': '  make scan  ', 'scan_timeout': 5}, crew.DEFAULT_OPTIONS)
+        self.assertEqual((o['scan_command'], o['scan_timeout'], o['report']), ('make scan', 60, True))
+        self.crews.update_options(c2['id'], {'scan_command': command, 'report': False})
+        self.assertTrue(crew.scans_for(c2, crew.team_role(c2, 'security')))
+        self.assertFalse(c2['options']['report'])
+        self.assertTrue(crew.localize({'options': {'lang': 'tr'}}, 'Security scans finished (exit 1, 12s): x')
+                        .startswith('Güvenlik taramaları bitti (çıkış kodu 1, 12 sn): x'))
+
+    def shift(self):
+        lt = time.localtime()
+        now = lt.tm_hour * 60 + lt.tm_min
+        if now < 80 or now > 23 * 60 + 50:
+            self.skipTest('too close to midnight for this scenario')
+        day = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        start, end = now - 70, now - 10
+        hours = {'days': list(range(7)), 'start': '%02d:%02d' % divmod(start, 60), 'end': '%02d:%02d' % divmod(end, 60)}
+        return hours, day + start * 60, day + end * 60
+
+    def test_a_report_once_when_the_shift_ends(self):
+        c = self.new(replan='auto')
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(2)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        with open(os.path.join(self.work, 'a.txt'), 'w') as f:
+            f.write('a\n')
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'ok', 'files': ['a.txt']}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'Good.', 'issues': [],
+                                               'commit_message': 'feat: a'}))
+        self.drive(c, lambda c: c['plan']['milestones'][0]['status'] == 'done' and c['current'] == 1)
+        hours, start, end = self.shift()
+        mid = int((start + end) / 2 * 1000)
+        c['created_at'] = int(start * 1000) - 3600000
+        m = c['plan']['milestones'][0]
+        m['done_at'] = mid
+        for b in c['board']:
+            b['ts'] = mid                                                      # everything happened in the shift
+        c['options']['hours'] = hours
+        server.MANAGER.limit = {'five_hour': {'percent': 42, 'resets_at': end + 3600},
+                                'seven_day': {'percent': 61, 'resets_at': end + 86400}}
+        self.crews.shift_report(c)
+        r = c['report']
+        self.assertEqual(r['id'], int(end))
+        self.assertEqual(r['title'], 'Test crew · shift report (%s–%s)' % (hours['start'], hours['end']))
+        first, done = r['body'].splitlines()[:2]
+        self.assertTrue(first.startswith('1 done (%s); milestone 2/2 “Step 2”' % m['commit']), first)
+        self.assertEqual(done, 'Done this shift: Step 1 — commit %s.' % m['commit'])
+        self.assertIn('Usage: 5-hour 42%, 7-day 61% (resets ', r['body'])
+        self.assertEqual([b['kind'] for b in c['board']].count('report'), 1)
+        self.crews.shift_report(c)                                              # once per shift
+        self.assertEqual([b['kind'] for b in c['board']].count('report'), 1)
+        c['options']['lang'] = 'tr'
+        title, body = self.crews.report_text(c, start, end)
+        self.assertIn('vardiya raporu', title)
+        self.assertIn('Kullanım: 5 saatlik %42, 7 günlük %61', body)
+
+    def test_no_report_for_an_idle_shift_a_late_one_or_without_hours(self):
+        hours, start, end = self.shift()
+        c = self.new()
+        c['created_at'] = int(start * 1000) - 3600000
+        self.crews.shift_report(c)                                              # no hours: nothing
+        self.assertNotIn('report_for', c)
+        c['options']['hours'] = hours
+        for b in c['board']:
+            b['ts'] = int(start * 1000) - 60000                                 # nothing happened in the shift
+        self.crews.shift_report(c)
+        self.assertEqual((c.get('report'), c['report_for']), (None, int(end)))
+        c['options']['report'] = False
+        c.pop('report_for')
+        self.crews.shift_report(c)
+        self.assertNotIn('report_for', c)                                       # switched off
+
+    def test_branch_links(self):
+        with mock.patch.object(ci, 'remote_url', return_value='git@gitlab.example.org:group/proj.git'):
+            self.assertEqual(crew.branch_link(self.work, {'branch': 'feature/m1', 'base': 'main'}),
+                             'https://gitlab.example.org/group/proj/-/commits/feature/m1')
+        with mock.patch.object(ci, 'remote_url', return_value='https://github.com/me/proj.git'):
+            self.assertEqual(crew.branch_link(self.work, {'branch': 'kovan/x', 'base': 'main'}),
+                             'https://github.com/me/proj/commits/kovan/x')
+        self.assertIsNone(crew.branch_link(self.work, None))

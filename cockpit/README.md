@@ -206,6 +206,13 @@ and most can be changed later under **Settings → Edit** on the crew page:
   `Co-Authored-By:` line. With a push command the crew pushes after every milestone. At the end it gives you a
   link that opens the merge or pull request with the branches filled in; opening it is up to you.
 - **Idle command.** Runs when the crew rests for the day or finishes, e.g. `make down`.
+- **Security scans.** A command kovan runs itself right before the Security auditor reads a milestone, e.g. a script
+  that runs your CI's scanners (secrets, SAST, dependencies, malicious packages) on the working tree. Its report goes
+  into the auditor's task, so the auditor confirms or dismisses real findings instead of hunting for mechanical ones.
+  It runs once per reviewed tree and costs no tokens.
+- **Shift report** (on with working hours). When a shift ends, a short report goes to the boardroom and your
+  notification channels: the milestones finished with their commits and branch, where the crew is now, the usage,
+  and a link to the branch. Nothing is sent for a shift in which the crew did nothing.
 - **Advisor.** Before you approve the plan, an advisor reviews it once with read-only tools. It is either a fresh
   session that reads the project, which is cheap, or one of your existing sessions, for example the one where you
   designed the project. An existing session is asked in a fork (`--fork-session`), so its own conversation is left
@@ -263,7 +270,7 @@ that opens kovan in its own window.
 ### Notifications on your phone
 
 When a crew needs you — a plan to approve, an idea to pick, a blocked milestone, a command outside its policy —
-or finishes, kovan can tell you three ways:
+or finishes, and when a working shift ends (the shift report), kovan can tell you three ways:
 
 - **Through Claude** — a push from the Claude app on your phone, the same kind Claude Code sends itself. Nothing
   to create: kovan keeps one small Claude Code session connected with Remote Control. It shows up as **kovan** in

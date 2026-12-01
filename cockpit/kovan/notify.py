@@ -449,6 +449,7 @@ class Notifier:
         self.claude_queue = None      # set by start(): Claude pushes go out from their own thread
         self.seen = None              # crew id -> signature; None until the first look (no messages for old news)
         self.session_seen = None
+        self.reports = None           # crew id -> id of the last shift report seen; None until the first look
         self.sent = {}                # crew id -> Telegram message ids that still show buttons
         self.replies = {}             # Telegram message id -> (crew id, action, token) waiting for a text reply
         self.offset = 0
@@ -518,8 +519,13 @@ class Notifier:
         """One pass: compare every crew (and session) with the last pass and send what changed."""
         out = []
         current = {}
+        reports = {}
         with self.crews.lock:
             for c in list(self.crews.items.values()):
+                r = c.get('report') or {}
+                reports[c['id']] = r.get('id')
+                if r and self.reports is not None and self.reports.get(c['id']) != r['id']:
+                    out.append(Message(c['id'] + ':report', r['title'], r['body']))     # a shift ended: what happened
                 summary = self.crews.summary(c)
                 current[c['id']] = self.signature(summary)
                 if self.seen is None or self.seen.get(c['id']) == current[c['id']]:
@@ -536,6 +542,7 @@ class Notifier:
                         out.append(m)
             changed = [cid for cid in current if self.seen is not None and self.seen.get(cid) != current[cid]]
         self.seen = current
+        self.reports = reports
         for cid in changed:
             self.clear_buttons(cid)
         if self.s.sessions and self.store is not None:

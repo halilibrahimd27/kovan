@@ -52,13 +52,17 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    # keeping the roles lean (see role_settings and do_scout)
                    'context_window': 200000,  # Claude Code summarises a role's context at this size (0 = its default)
                    'scout': True,           # a read-only session on a cheaper model briefs the Developer per milestone
-                   'scout_model': 'sonnet'}  # the scout's model (also the Developer's search helper)
+                   'scout_model': 'sonnet',  # the scout's model (also the Developer's search helper)
+                   # security scans and the shift report (see run_scans and shift_report)
+                   'scan_command': '',      # kovan runs it before the security gate; its report goes to that role
+                   'scan_timeout': 1800,
+                   'report': True}          # with working hours: a report when a shift ends (board + notifications)
 COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window',
-                    'scout', 'scout_model'}
+                    'scout', 'scout_model', 'scan_command', 'scan_timeout', 'report'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 # Added to every role's charter: whatever a role reads stays in its context and is paid for on every later step.
 ECONOMY = ("\nWork economically: everything you read stays in your context and is paid for again on every later step. "
@@ -74,6 +78,11 @@ CONTEXT_WINDOWS = (0, 100000, 1000000)      # 0 = Claude Code's own default; oth
 # The scout: a read-only session on a cheaper model that writes the Developer's brief before each milestone, and the
 # Developer's search helper (a subagent) while it works. The Developer stays on its own model.
 SCOUT_TIMEOUT = 1200
+SCAN_OUTPUT = 9000          # characters of the scan report the security role reads (head and tail)
+REPORT_LATE = 12 * 3600     # a shift report older than this is not sent (kovan was off when the shift ended)
+SCAN_NOTE = ('Automated security scans kovan ran on this tree (`%s`, exit code %d). They are tools, not judgement: '
+             'confirm each finding that matters in the code or dismiss it with a reason; a real secret or a known '
+             'malicious package is critical. Noise you dismiss needs no finding.')
 BRIEF_LIMIT = 16000         # characters of the brief that reach the Developer
 SCOUT_AGENT_PROMPT = (
     "You are a read-only scout for a developer. Answer the question you are given with a short digest: the facts, "
@@ -189,6 +198,8 @@ TR_LINES = [
     (r'^Tests fail: ', 'Testler başarısız: '), (r'^Tests pass\. ?', 'Testler geçti. '),
     (r'^Check failed \(`(.+)`, exit (\d+)\):', r'Denetim başarısız (`\1`, çıkış kodu \2):'),
     (r'^Check passed \(`(.+)`, (\d+)s\)\.$', r'Denetim geçti (`\1`, \2 sn).'),
+    (r'^Running the security scans \(`(.+)`\)\.$', r'Güvenlik taramaları çalışıyor (`\1`).'),
+    (r'^Security scans finished \(exit (\d+), (\d+)s\): ', r'Güvenlik taramaları bitti (çıkış kodu \1, \2 sn): '),
     (r'^Kept out of the commit \(they look like secrets\): ', 'Commit dışında bırakıldı (sır gibi görünüyorlar): '),
     (r'^Changes requested\. ?', 'Değişiklik istendi. '), (r'^Approved\. ?', 'Onaylandı. '),
     (r'^“(.+)” is done', r'“\1” tamamlandı'), (r' — committed (\w+)', r' — commit: \1'), (r' and pushed\.$', ' ve push edildi.'),
@@ -820,8 +831,9 @@ def clean_options(options, base):
     opts['weekly_pause'] = max(50, min(opts.get('weekly_pause', 95), 100))
     opts['check_timeout'] = max(30, min(opts['check_timeout'], 7200))
     opts['ci_timeout'] = max(300, min(opts['ci_timeout'], 4 * 3600))
-    for k in ('check', 'ci_command', 'push_command', 'idle_command'):
+    for k in ('check', 'ci_command', 'push_command', 'idle_command', 'scan_command'):
         opts[k] = str(opts.get(k) or '').strip()[:500]
+    opts['scan_timeout'] = max(60, min(int(opts.get('scan_timeout', DEFAULT_OPTIONS['scan_timeout'])), 7200))
     opts['commit_trailer'] = '\n'.join(x.strip() for x in str(opts.get('commit_trailer') or '').strip().splitlines()[:3])[:300]
     opts['branch'] = str(opts.get('branch') or '').strip()
     if opts['branch'] and not BRANCH_RE.match(opts['branch']):
@@ -863,6 +875,52 @@ def next_open(hours, t=None):
         if d.tm_wday in hours['days'] and start > t:
             return start
     return t + 3600
+
+
+def last_shift(hours, t=None):
+    """(start, end) epoch seconds of the latest working window that has already ended, or None."""
+    if not hours:
+        return None
+    t = t or time.time()
+    lt = time.localtime(t)
+    for back in range(8):
+        d = time.localtime(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - back, 12, 0, 0, 0, 0, -1)))
+        if d.tm_wday not in hours['days']:
+            continue
+        day = time.mktime((d.tm_year, d.tm_mon, d.tm_mday, 0, 0, 0, 0, 0, -1))
+        start, end = day + _minutes(hours['start']) * 60, day + _minutes(hours['end']) * 60
+        if end <= t:
+            return start, end
+    return None
+
+
+def branch_link(directory, git_info):
+    """The crew's branch on GitLab / GitHub (None if the remote is unknown)."""
+    link = ci.request_link(directory, git_info) if git_info and git_info.get('branch') else None
+    if not link:
+        return None
+    from urllib.parse import quote
+    if '/-/merge_requests/new' in link:
+        return link.split('/-/merge_requests/new', 1)[0] + '/-/commits/' + quote(git_info['branch'], safe='/')
+    return link.split('/compare/', 1)[0] + '/commits/' + quote(git_info['branch'], safe='/')
+
+
+REPORT_TEXT = {
+    'en': {'title': '%s · shift report (%s–%s)', 'done': 'Done this shift: %s.', 'none': 'No milestone finished this shift.',
+           'commit': 'commit %s', 'pushed': 'pushed to %s', 'not_pushed': 'NOT pushed (%s)', 'now': 'Now: %s',
+           'm': 'milestone %d/%d “%s”', 'all_done': 'all milestones are done', 'blocked': 'BLOCKED — %s (waiting for you)',
+           'paused_usage': 'paused at the usage limit, resumes %s', 'paused_hours': 'resting, resumes %s',
+           'paused_you': 'paused by you', 'stopped': 'stopped', 'working': 'working', 'usage': 'Usage: %s.',
+           'five': '5-hour %d%%', 'week': '7-day %d%% (resets %s)', 'branch': 'Branch: %s', 'short_done': '%d done (%s)',
+           'short_none': 'nothing finished'},
+    'tr': {'title': '%s · vardiya raporu (%s–%s)', 'done': 'Bu vardiyada biten: %s.', 'none': 'Bu vardiyada kilometre taşı bitmedi.',
+           'commit': 'commit %s', 'pushed': '%s dalına push edildi', 'not_pushed': 'push EDİLMEDİ (%s)', 'now': 'Şimdi: %s',
+           'm': 'kilometre taşı %d/%d “%s”', 'all_done': 'bütün kilometre taşları bitti', 'blocked': 'TAKILDI — %s (seni bekliyor)',
+           'paused_usage': 'kullanım sınırında duraklıyor, devam %s', 'paused_hours': 'dinleniyor, devam %s',
+           'paused_you': 'senin tarafından duraklatıldı', 'stopped': 'durduruldu', 'working': 'çalışıyor', 'usage': 'Kullanım: %s.',
+           'five': '5 saatlik %%%d', 'week': '7 günlük %%%d (sıfırlanma %s)', 'branch': 'Dal: %s', 'short_done': '%d taş bitti (%s)',
+           'short_none': 'biten taş yok'},
+}
 
 
 def when(t):
@@ -920,6 +978,12 @@ def writes_code(crew, role):
 
 def scout_on(crew):
     return bool(crew['options'].get('scout', DEFAULT_OPTIONS['scout']))
+
+
+def scans_for(crew, role):
+    """The security scans run for the security gate (by its preset or key) when the crew has a scan command."""
+    return bool(crew['options'].get('scan_command') and role and
+                (role.get('preset') == 'security' or role.get('key') == 'security'))
 
 
 def scout_model(crew):
@@ -1743,6 +1807,73 @@ class Crews:
                     parts.append('%s usage %d%%' % (label, w['percent']))
         self.say(crew, 'finance', '; '.join(parts) + '.', kind='finance', save=False)
 
+    def shift_report(self, crew):
+        """Once a working shift ends: what the crew did in it, on the board and to your notification channels."""
+        o = crew['options']
+        window = last_shift(o.get('hours')) if o.get('report', True) and crew['phase'] != 'stopped' else None
+        if not window or crew.get('report_for') == int(window[1]):
+            return
+        start, end = window
+        crew['report_for'] = int(end)
+        if time.time() - end > REPORT_LATE or end * 1000 <= (crew.get('created_at') or 0):
+            return
+        board = [e for e in crew.get('board') or [] if start * 1000 <= e['ts'] < end * 1000]
+        if not any(e['kind'] in ('handoff', 'verdict', 'check', 'milestone', 'brief', 'blocked', 'replan') for e in board):
+            return                                      # the crew did nothing this shift: no report
+        title, body = self.report_text(crew, start, end)
+        crew['report'] = {'id': int(end), 'title': title, 'body': body}
+        self.say(crew, 'kovan', title + '\n' + body, kind='report')
+
+    def report_text(self, crew, start, end):
+        lang = 'tr' if crew['options'].get('lang') == 'tr' else 'en'
+        T = REPORT_TEXT[lang]
+        plan = (crew.get('plan') or {}).get('milestones') or []
+        git_info = crew.get('git')
+        done = [m for m in plan if m.get('done_at') and start * 1000 <= m['done_at'] < end * 1000 + 60000]
+        items = []
+        for m in done:
+            note = m.get('done_note') or ''
+            bits = [T['commit'] % m['commit']] if m.get('commit') else []
+            if 'push failed' in note:
+                bits.append(T['not_pushed'] % server.clip(note.split('push failed:', 1)[-1].strip(' )'), 120))
+            elif 'pushed' in note and git_info:
+                bits.append(T['pushed'] % git_info['branch'])
+            items.append('%s%s' % (m['title'], (' — ' + ', '.join(bits)) if bits else ''))
+        phase, i = crew['phase'], crew.get('current', 0)
+        cur = plan[i] if 0 <= i < len(plan) else None
+        if phase == 'done' or (plan and not cur):
+            now = T['all_done']
+        else:
+            where = (T['m'] % (i + 1, len(plan), cur['title'])) if cur else ''
+            if phase == 'blocked':
+                state = T['blocked'] % localize(crew, crew.get('reason') or '', reason=True)
+            elif phase == 'paused':
+                at = when(crew['resume_at'] / 1000) if crew.get('resume_at') else '?'
+                kind = crew.get('pause_kind')
+                state = T['paused_usage'] % at if kind == 'quota' else T['paused_hours'] % at if kind == 'hours' else T['paused_you']
+            elif phase == 'stopped':
+                state = T['stopped']
+            else:
+                state = T['working']
+            now = ' — '.join(x for x in (where, state) if x)
+        lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or (server.MANAGER.limit if server.MANAGER else None) or {}
+        use = []
+        five, week = lim.get('five_hour') or {}, lim.get('seven_day') or {}
+        if five.get('percent') is not None:
+            use.append(T['five'] % five['percent'])
+        if week.get('percent') is not None:
+            use.append(T['week'] % (week['percent'], when(week['resets_at']) if week.get('resets_at') else '?'))
+        short = (T['short_done'] % (len(done), ', '.join(m.get('commit') or m['title'][:20] for m in done))) if done else T['short_none']
+        lines = ['%s; %s' % (short, now)]
+        lines.append(T['done'] % '; '.join(items) if items else T['none'])
+        if use:
+            lines.append(T['usage'] % ', '.join(use))
+        link = branch_link(crew['dir'], git_info)
+        if link:
+            lines.append(T['branch'] % link)
+        hours = crew['options']['hours']
+        return T['title'] % (crew['name'], hours['start'], hours['end']), '\n'.join(lines)
+
     def tick(self):
         with self.lock:
             crews = list(self.items.values())
@@ -1764,6 +1895,7 @@ class Crews:
             self.say(crew, 'kovan', 'Blocked: ' + reason + ' — retry, skip or stop when you are ready.', kind='blocked')
 
     def step(self, crew):
+        self.shift_report(crew)
         phase = crew['phase']
         if phase == 'paused' and crew.get('resume_at') and now_ms() >= crew['resume_at']:
             kind = crew.get('pause_kind') or 'quota'
@@ -1978,13 +2110,15 @@ class Crews:
                     m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']), m.get('dev_summary', ''),
                     crew['options']['check'] or crew['plan'].get('check_command') or '(none)', self.commands_note(crew)))
 
-    def gate_task(self, crew, m, role, diff):
+    def gate_task(self, crew, m, role, diff, scan=None):
+        scans = ('\n\n%s\n```\n%s\n```' % (SCAN_NOTE % (crew['options'].get('scan_command'), scan['code']), scan['output'])
+                 if scan else '')
         return ('Milestone: %s\n%s\n\nThe Developer says:\n%s\n\nThe check passed and the Reviewer approved it. The staged '
-                'diff that is about to be committed:\n```diff\n%s\n```\n\n%s\n\nJSON shape: {"verdict": "approve" | '
+                'diff that is about to be committed:\n```diff\n%s\n```' % (m['title'], m['goal'], m.get('dev_summary', ''), diff)
+                + scans + '\n\n%s\n\nJSON shape: {"verdict": "approve" | '
                 '"changes", "summary": str, "findings": [{"severity": "critical" | "high" | "medium" | "low", "file": str, '
                 '"line": int, "note": "what is wrong and how it can go wrong", "fix": "how to fix it"}]} — an empty '
-                'findings list when there is nothing to report.' % (
-                    m['title'], m['goal'], m.get('dev_summary', ''), diff, block_text(role['block_on'])))
+                'findings list when there is nothing to report.' % block_text(role['block_on']))
 
     def review_task(self, crew, m, diff, check, dev_summary):
         return ('Milestone: %s\n%s\nAcceptance criteria:\n%s\n\nThe Developer says:\n%s\n\nCheck command result:\n%s\n\n'
@@ -2367,7 +2501,38 @@ class Crews:
             role = team_role(crew, key)
             if tree and m.get('tree') and tree != m['tree']:
                 return self.changed_after_review(crew, m)
-            self.ask(crew, key, 'gate', self.gate_task(crew, m, role, diff or '(empty diff)'))
+        scan = self.run_scans(crew, m, key, tree) if scans_for(crew, role) else None
+        with self.lock:
+            if crew['step'] != 'gate:' + key:
+                return                          # paused, stopped or moved on while the scans ran
+            self.ask(crew, key, 'gate', self.gate_task(crew, m, role, diff or '(empty diff)', scan))
+
+    def run_scans(self, crew, m, key, tree):
+        """The security scans for this tree (once per tree): a command kovan runs itself, at no token cost."""
+        done = m.get('scan')
+        if done and tree and done.get('tree') == tree:
+            return done
+        command = crew['options']['scan_command']
+        with self.lock:
+            self.say(crew, 'kovan', 'Running the security scans (`%s`).' % command, kind='status', to=key, milestone=m['id'])
+        started, limit = time.time(), crew['options'].get('scan_timeout', DEFAULT_OPTIONS['scan_timeout'])
+        try:
+            r = subprocess.run(command, shell=True, cwd=crew['dir'], capture_output=True, text=True,  # noqa: S602
+                               timeout=limit, env=check_env())
+            code, output = r.returncode, (r.stdout or '') + (r.stderr or '')
+        except subprocess.TimeoutExpired:
+            code, output = 124, 'timed out after %ds' % limit
+        except OSError as e:
+            code, output = 127, 'could not run: %s' % e
+        output, _ = server.mask_secrets(server.head_tail(output.strip() or '(no output)', SCAN_OUTPUT - 2000, 2000))
+        scan = {'tree': tree, 'code': code, 'output': output, 'seconds': round(time.time() - started)}
+        first = next((x for x in output.splitlines() if x.strip()), '')
+        with self.lock:
+            crew['stats']['scans'] = crew['stats'].get('scans', 0) + 1
+            m['scan'] = scan
+            self.say(crew, 'kovan', 'Security scans finished (exit %d, %ds): %s' % (code, scan['seconds'], server.clip(first, 400)),
+                     kind='check', to=key, milestone=m['id'])
+        return scan
 
     def on_gate(self, crew, data, raw):
         m = crew['plan']['milestones'][crew['current']]
@@ -2453,7 +2618,7 @@ class Crews:
 
     def complete(self, crew, m, sha, note=''):
         """The milestone counts as done: report it and move on to the replan (or the end)."""
-        m.update(status='done', commit=sha or m.get('commit'))
+        m.update(status='done', commit=sha or m.get('commit'), done_at=now_ms(), done_note=note)
         self.say(crew, 'kovan', '“%s” is done%s%s.' % (m['title'], ' — committed %s' % m['commit'] if m['commit'] else '', note),
                  kind='milestone', milestone=m['id'], save=False)
         self.finance_report(crew, m)

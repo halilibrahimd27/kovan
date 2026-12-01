@@ -219,6 +219,19 @@ class NotifierTests(CrewTestCase):
         self.assertEqual(self.sent('editMessageReplyMarkup')[-1]['reply_markup'], {'inline_keyboard': []})
         self.assertIn('notify: crew %s approve from Telegram' % c['id'], self.logged)
 
+    def test_a_shift_report_goes_out_once(self):
+        n = self.notifier()
+        c = self.new()
+        c['report'] = {'id': 123, 'title': 'Test crew · shift report (02:00–07:00)',
+                       'body': '1 done (abc1234); resting, resumes 02:00\nDone this shift: Step 1 — commit abc1234.'}
+        reports = [m for m in n.look() if 'shift report' in m.title]
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0].line(), 'Test crew · shift report (02:00–07:00): 1 done (abc1234); resting, resumes 02:00')
+        self.assertIn('Done this shift: Step 1 — commit abc1234.', FakeWebhook.posts[-1]['text'])
+        self.assertFalse([m for m in n.look() if 'shift report' in m.title])          # once
+        n2 = self.notifier()                                                          # kovan restarted: not again
+        self.assertFalse([m for m in n2.look() if 'shift report' in m.title])
+
     def test_strangers_and_stale_buttons_are_refused(self):
         n = self.notifier()
         c = self.to_plan_review()

@@ -483,6 +483,7 @@ dialog.palette{padding:0;width:min(640px,94vw);top:12vh;margin-top:0;overflow:hi
 .say .k-check{background:color-mix(in srgb,var(--busy) 14%,transparent);color:var(--busy)}
 .say .k-blocked,.say .k-attention,.say .k-waiting{background:color-mix(in srgb,var(--ask) 14%,transparent);color:var(--ask)}
 .say .k-brief{background:color-mix(in srgb,#5f9e8f 16%,transparent);color:#4a8476}
+.say .k-report{background:color-mix(in srgb,#6f7fbf 16%,transparent);color:#5a68a3}
 .say .k-finance{background:color-mix(in srgb,#2fabb3 14%,transparent);color:#1f8c93}
 .say .k-plan,.say .k-replan,.say .k-milestone{background:color-mix(in srgb,#4f8fdc 14%,transparent);color:#3b78c2}
 .say .dl{font-size:11px;color:var(--busy);font-weight:600}
@@ -783,6 +784,9 @@ const TR={
   'Denied commands':'Yasak komutlar','always ask you, even when allowed above':'yukarıda izinli olsa bile her zaman sana sorulur',
   'Branch':'Dal','optional, e.g. feature/m1-sso':'isteğe bağlı, örn. feature/m1-sso','Push command':'Push komutu','{branch} = the crew’s branch':'{branch} = ekibin dalı',
   'Commit trailer':'Commit imzası','added to every commit':'her commit’in sonuna eklenir','Idle command':'Boşta komutu','end of the day and at the end':'mesai bitince ve iş bitince',
+  'Security scans':'Güvenlik taramaları','kovan runs it before the security gate and gives the auditor its report (no tokens)':'kovan güvenlik kapısından önce çalıştırır, raporu denetçiye verir (token harcamaz)',
+  'Shift report':'Vardiya raporu','shift report':'vardiya raporu','when each shift ends (board and notifications)':'her vardiya bitince (pano ve bildirim)',
+  'A report when each shift ends: what was done, commits and the branch link, usage (board and notifications)':'Her vardiya bitince rapor: ne yapıldı, commit’ler ve dal bağlantısı, kullanım (pano ve bildirim)',
   'a fresh session that reads the project':'projeyi okuyan taze bir oturum','(forked)':'(çatal)','reviews the plan once, read-only, before you approve it':'planı sen onaylamadan önce bir kez, salt okunur inceler',
   'Context ceiling':'Bağlam tavanı','Claude Code default':'Claude Code varsayılanı','a role’s context is summarised at this size':'bir rolün bağlamı bu boyutta özetlenir',
   'The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)':'Kâşif her kilometre taşından önce Geliştiriciye özet hazırlar (projeyi daha ucuz bir model okur; Geliştirici ona arama da yaptırabilir)',
@@ -1618,7 +1622,7 @@ if(LANG==='tr')Object.assign(ROLE_T,{you:'Sen',human:'Sen',operator:'Operatör',
 const TEMPLATE_T={feature:'Feature crew',secure:'Secure feature crew',bugfix:'Bug-fix crew',audit:'Security audit crew'};
 const ROLE_C={advisor:'#7f9a2f',scout:'#5f9e8f',security:'#d0503c',docs:'#3f9fb5',performance:'#b5823f',you:'#c4623f',human:'#c4623f',operator:'#c4623f',kovan:'#8193ad',planner:'#4f8fdc',pm:'#4f8fdc',architect:'#5c7ae0',developer:'#2fa872',tester:'#cf9a2e',reviewer:'#a979d6',finance:'#2fabb3',ideator:'#d9668f',diagnostician:'#c0703a'};
 const ROLE_DO={advisor:'reviews the plan before you approve it',scout:'reads the project and briefs the Developer (cheaper model)',planner:'plans the milestones and replans between them',developer:'builds one milestone at a time',tester:'strengthens the tests',reviewer:'approves or sends work back',ideator:'proposes and scores ideas',finance:'watches usage limits',kovan:'runs the checks, commits, keeps order',you:'decides'};
-const KIND_T={goal:'goal',plan:'plan',idea:'idea',handoff:'hand-off',verdict:'verdict',check:'check',milestone:'milestone',replan:'replan',decision:'decision',finance:'finance',blocked:'needs you',attention:'needs your OK',waiting:'your turn',note:'note',done:'done',brief:'brief'};
+const KIND_T={goal:'goal',plan:'plan',idea:'idea',handoff:'hand-off',verdict:'verdict',check:'check',milestone:'milestone',replan:'replan',decision:'decision',finance:'finance',blocked:'needs you',attention:'needs your OK',waiting:'your turn',note:'note',done:'done',brief:'brief',report:'shift report'};
 const YOU_KEYS=['you','human','operator'];
 function roleKey(r){return String(r||'').toLowerCase().replace(/[^a-z0-9]+/g,'_');}
 function roleColor(r){const k=roleKey(r);if(ROLE_C[k])return ROLE_C[k];let h=0;for(const c of k)h=(h*31+c.charCodeAt(0))|0;return COLORS[Math.abs(h)%COLORS.length];}
@@ -1893,6 +1897,8 @@ function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows
   if(o.push_command)rows.push(['Push command','<code>'+esc(o.push_command)+'</code>',1]);
   if(o.commit_trailer)rows.push(['Commit trailer','<code>'+esc(o.commit_trailer)+'</code>',1]);
   if(o.idle_command)rows.push(['Idle command','<code>'+esc(o.idle_command)+'</code>',1]);
+  if(o.scan_command)rows.push(['Security scans','<code>'+esc(o.scan_command)+'</code>',1]);
+  if(o.hours)rows.push(['Shift report',o.report===false?tt('off'):tt('when each shift ends (board and notifications)')]);
   if(o.advisor)rows.push(['Advisor',esc(o.advisor.name)+(o.advisor.sid?' '+esc(tt('(forked)')):' — '+esc(tt('a fresh session that reads the project')))+([o.advisor.model,o.advisor.effort].filter(Boolean).length?' ('+esc([o.advisor.model,o.advisor.effort].filter(Boolean).join(' · '))+')':'')+' — '+esc(tt('reviews the plan before you approve it')),1]);
   return rows.map(([k,v,raw])=>'<span>'+esc(k)+'</span><b'+(raw?' class="no-i18n"':'')+'>'+(raw?v:esc(v))+'</b>').join('');}
 const DAYS=[[0,'Mon'],[1,'Tue'],[2,'Wed'],[3,'Thu'],[4,'Fri'],[5,'Sat'],[6,'Sun']];
@@ -1915,13 +1921,15 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
     '<label>Scout model'+'<input name="scout_model" list="model-list" value="'+esc(o.scout_model||'sonnet')+'" autocomplete="off" spellcheck="false"></label></div>'+
     '<div class="toggles"><label class="opt"><input type="checkbox" name="scout"'+(o.scout!==false?' checked':'')+'> The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)</label></div>';
   out+='<label class="opt"><input type="checkbox" name="h_on"'+(h?' checked':'')+'> Work only during working hours</label><div class="days">'+DAYS.map(([d,l])=>'<label><input type="checkbox" name="h_day" value="'+d+'"'+((h?h.days:[0,1,2,3,4]).includes(d)?' checked':'')+'>'+esc(tt(l))+'</label>').join('')+
-    '<input name="h_start" type="time" value="'+esc(h?h.start:'09:00')+'" style="width:auto"><span>–</span><input name="h_end" type="time" value="'+esc(h?h.end:'17:00')+'" style="width:auto"></div><small class="muted">At the end of the working hours a running turn stops; the crew goes on where it stopped at the next start.</small>';
+    '<input name="h_start" type="time" value="'+esc(h?h.start:'09:00')+'" style="width:auto"><span>–</span><input name="h_end" type="time" value="'+esc(h?h.end:'17:00')+'" style="width:auto"></div><small class="muted">At the end of the working hours a running turn stops; the crew goes on where it stopped at the next start.</small>'+
+    '<div class="toggles"><label class="opt"><input type="checkbox" name="report"'+(o.report!==false?' checked':'')+'> A report when each shift ends: what was done, commits and the branch link, usage (board and notifications)</label></div>';
   out+='<div class="row2">'+(create||c_scheduled(o)?'<label>Start at <small>empty = now</small><input name="start_at" type="datetime-local" value="'+(o.start_at?localDT(o.start_at):'')+'"></label>':'')+
     '<label>Weekly pause %<input name="weekly_pause" type="number" min="50" max="100" value="'+(o.weekly_pause||95)+'"></label>'+(create?'':'<label>Usage pause % (5 hours)<input name="quota_pause" type="number" min="50" max="100" value="'+(o.quota_pause||90)+'"></label>')+'</div>';
   out+='<label>Allowed commands <small>one pattern per line; ** = any arguments; URLs must be written in the pattern</small><textarea name="allow" rows="4" spellcheck="false" placeholder="make **\ncurl ** http://127.0.0.1:18080* **">'+esc((o.allow||[]).join('\n'))+'</textarea></label>';
   out+='<label>Denied commands <small>always ask you, even when allowed above; with Trusted they are refused</small><textarea name="deny" rows="2" spellcheck="false" placeholder="docker compose ** config **">'+esc((o.deny||[]).join('\n'))+'</textarea></label>';
   out+='<div class="row2">'+(create?'<label>Branch <small>optional, e.g. feature/m1-sso</small>'+inp('branch',o.branch,'')+'</label>':'')+'<label>Push command <small>{branch} = the crew’s branch</small>'+inp('push_command',o.push_command,'git push origin {branch}')+'</label></div>';
-  out+='<div class="row2"><label>Commit trailer <small>added to every commit</small>'+inp('commit_trailer',o.commit_trailer,'Co-Authored-By: …')+'</label><label>Idle command <small>end of the day and at the end</small>'+inp('idle_command',o.idle_command,'make down')+'</label></div>';
+  out+='<div class="row2"><label>Commit trailer <small>added to every commit</small>'+inp('commit_trailer',o.commit_trailer,'Co-Authored-By: …')+'</label><label>Idle command <small>end of the day and at the end</small>'+inp('idle_command',o.idle_command,'make down')+'</label></div>'+
+    '<label>Security scans <small>kovan runs it before the security gate and gives the auditor its report (no tokens)</small>'+inp('scan_command',o.scan_command,'make scan')+'</label>';
   const fresh=o.advisor&&!a.sid;
   out+='<div class="row3"><label>Advisor <small>reviews the plan once, read-only, before you approve it</small><select name="a_sid"><option value="">none</option><option value="fresh"'+(fresh?' selected':'')+'>'+esc(tt('a fresh session that reads the project'))+'</option>'+sessions.map(x=>'<option value="'+x.sid+'"'+(a.sid===x.sid?' selected':'')+' class="no-i18n">'+esc(x.name)+' '+esc(tt('(forked)'))+'</option>').join('')+'</select></label>'+
     '<label>Advisor model'+'<input name="a_model" list="model-list" value="'+esc(a.model||'')+'" placeholder="'+esc(tt('session default'))+'" autocomplete="off"></label><label>Advisor effort'+eff('a_effort',a.effort||'')+'</label></div>'+
@@ -1934,7 +1942,8 @@ function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts=
   f.querySelectorAll('[name^="e_"]').forEach(i=>{if(i.value)efforts[i.name.slice(2)]=i.value;});
   Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,
     hours:E('h_on').checked?{days:[...f.querySelectorAll('[name=h_day]:checked')].map(x=>+x.value),start:E('h_start').value,end:E('h_end').value}:null,
-    allow:E('allow').value,deny:E('deny').value,push_command:E('push_command').value.trim(),commit_trailer:E('commit_trailer').value.trim(),idle_command:E('idle_command').value.trim()});
+    allow:E('allow').value,deny:E('deny').value,push_command:E('push_command').value.trim(),commit_trailer:E('commit_trailer').value.trim(),idle_command:E('idle_command').value.trim(),
+    scan_command:E('scan_command').value.trim(),report:E('report').checked});
   const sid=E('a_sid').value;out.advisor=sid?{sid:sid==='fresh'?'':sid,name:(sid==='fresh'?tt('Advisor'):((S.d.sessions.find(x=>x.sid===sid)||{}).name||'Advisor')).slice(0,40),
     model:E('a_model').value.trim(),effort:E('a_effort').value,brief:E('a_brief').value.trim()}:null;
   if(out.advisor&&f.dataset.files)out.advisor.files=JSON.parse(f.dataset.files);

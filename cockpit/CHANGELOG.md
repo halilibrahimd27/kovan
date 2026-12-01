@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.0 — 2026-12-01
+
+- **Security scans before the security gate, at no token cost.** A crew can have a *scan command*. kovan runs it
+  itself in the crew's folder right before the Security auditor reads a milestone, once per reviewed tree. Its report
+  goes into the auditor's task after the diff, and its first line goes to the boardroom. The auditor confirms or
+  dismisses each finding in the code; a real secret or a known malicious package counts as critical. Scanners catch
+  the mechanical problems (secrets, known-vulnerable or malicious packages, insecure patterns) and the auditor spends
+  its reading on logic and authorisation. The command is yours: for example a script that runs your CI's scanners
+  with the same images and rules.
+- **A report when each shift ends.** With working hours, kovan writes a short report when a shift ends: what was
+  finished (titles, commits, whether they were pushed and to which branch), where the crew is now (working, resting
+  until when, paused at the usage limit, or blocked and waiting for you), the 5-hour and weekly usage, and a link to
+  the branch on GitLab or GitHub. It goes to the boardroom and to your notification channels (Claude, webhook,
+  Telegram), once per shift, and only if the crew did something in it. It can be switched off in the settings.
+
 ## 0.6.3 — 2026-11-30
 
 - **Working hours end on time.** At the end of the working hours a running turn stops. At the next start the same
