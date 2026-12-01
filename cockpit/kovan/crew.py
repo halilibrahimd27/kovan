@@ -1704,8 +1704,19 @@ class Crews:
         self.run_idle(crew)
         return True
 
+    def note_reading(self, crew, lim):
+        """The latest usage reading the crew saw while it worked, kept with the crew (the shift report uses it; kovan's
+        own reading changes with other sessions and is lost on a restart)."""
+        five, week = lim.get('five_hour') or {}, lim.get('seven_day') or {}
+        if five.get('percent') is None and week.get('percent') is None:
+            return
+        crew.setdefault('usage', {})['seen'] = {'five': five.get('percent'), 'five_reset': five.get('resets_at'),
+                                                'week': week.get('percent'), 'week_reset': week.get('resets_at'),
+                                                'at': int(time.time())}
+
     def quota_exceeded(self, crew):
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
+        self.note_reading(crew, lim)
         for key, opt, label in (('seven_day', 'weekly_pause', '7-day'), ('five_hour', 'quota_pause', '5-hour')):
             w = lim.get(key) or {}
             if w.get('percent') is None or w['percent'] < crew['options'].get(opt, 100):
@@ -1789,6 +1800,7 @@ class Crews:
         if u.get('context'):
             usage.setdefault('context', {})[role] = u['context']
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
+        self.note_reading(crew, lim)
         week, five = (lim.get('seven_day') or {}).get('percent'), (lim.get('five_hour') or {}).get('percent')
         if week is not None:
             usage.setdefault('week_start', week)
@@ -1867,22 +1879,22 @@ class Crews:
             else:
                 state = T['working']
             now = ' — '.join(x for x in (where, state) if x)
-        # The last reading as it was (with its time): at the end of a night shift the 5-hour window has often reset
-        # already, and that reading is still what the crew used.
-        lim = (server.MANAGER.limit if server.MANAGER else None) or {}
+        # The last reading the crew saw in this shift, with its time: at the end of a night shift the 5-hour window has
+        # often reset already, and that reading is still what the crew used. No reading in the shift: no usage line.
+        seen = (crew.get('usage') or {}).get('seen') or {}
         use = []
-        five, week = lim.get('five_hour') or {}, lim.get('seven_day') or {}
-        if five.get('percent') is not None:
-            reset = five.get('resets_at')
-            use.append(T['five_reset'] % (five['percent'], when(reset)) if reset and reset <= time.time() else
-                       T['five'] % five['percent'])
-        if week.get('percent') is not None:
-            use.append(T['week'] % (week['percent'], when(week['resets_at']) if week.get('resets_at') else '?'))
+        if seen and start <= seen.get('at', 0) <= end + 60:
+            reset = seen.get('five_reset')
+            if seen.get('five') is not None:
+                use.append(T['five_reset'] % (seen['five'], when(reset)) if reset and reset <= time.time() else
+                           T['five'] % seen['five'])
+            if seen.get('week') is not None:
+                use.append(T['week'] % (seen['week'], when(seen['week_reset']) if seen.get('week_reset') else '?'))
         short = (T['short_done'] % (len(done), ', '.join(m.get('commit') or m['title'][:20] for m in done))) if done else T['short_none']
         lines = ['%s; %s' % (short, now)]
         lines.append(T['done'] % '; '.join(items) if items else T['none'])
         if use:
-            lines.append(T['usage'] % (when(lim['ts']) if lim.get('ts') else '?', ', '.join(use)))
+            lines.append(T['usage'] % (when(seen['at']), ', '.join(use)))
         link = branch_link(crew['dir'], git_info)
         if link:
             lines.append(T['branch'] % link)

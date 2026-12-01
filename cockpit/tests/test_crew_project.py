@@ -912,8 +912,8 @@ class ScanAndReportTests(CrewTestCase):
         for b in c['board']:
             b['ts'] = mid                                                      # everything happened in the shift
         c['options']['hours'] = hours
-        server.MANAGER.limit = {'five_hour': {'percent': 42, 'resets_at': end - 60},          # reset since the reading
-                                'seven_day': {'percent': 61, 'resets_at': end + 86400}, 'ts': end - 1800}
+        c.setdefault('usage', {})['seen'] = {'five': 42, 'five_reset': end - 60, 'week': 61, 'week_reset': end + 86400,
+                              'at': int(end - 1800)}                           # the crew's last reading in the shift
         self.crews.shift_report(c)
         r = c['report']
         self.assertEqual(r['id'], int(end))
@@ -924,6 +924,9 @@ class ScanAndReportTests(CrewTestCase):
         self.assertIn('Usage at the last reading (%s): 5-hour 42%% (reset at %s), 7-day 61%% (resets ' % (
             crew.when(end - 1800), crew.when(end - 60)), r['body'])
         self.assertEqual([b['kind'] for b in c['board']].count('report'), 1)
+        c['usage']['seen']['at'] = int(start - 60)                             # a reading from before the shift…
+        self.assertNotIn('Usage', self.crews.report_text(c, start, end)[1])    # …is not this shift's usage
+        c['usage']['seen']['at'] = int(end - 1800)
         self.crews.shift_report(c)                                              # once per shift
         self.assertEqual([b['kind'] for b in c['board']].count('report'), 1)
         c['options']['lang'] = 'tr'

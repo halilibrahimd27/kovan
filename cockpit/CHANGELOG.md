@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.2 — 2026-12-01
+
+- **The shift report's usage is the crew's own last reading in that shift**, kept with the crew, so a restart or
+  another session's reading no longer changes it. A shift without a reading has no usage line.
+
 ## 0.7.1 — 2026-12-01
 
 - **The shift report counts milestones finished before 0.7.0 too** (from their "is done" line in the boardroom), and
