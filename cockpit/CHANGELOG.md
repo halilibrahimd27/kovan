@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.1 — 2026-12-01
+
+- **The shift report counts milestones finished before 0.7.0 too** (from their "is done" line in the boardroom), and
+  shows the usage as last read, with the time of the reading: at the end of a night shift the 5-hour window has
+  often reset already, and the reading before the reset is what the crew used.
+
 ## 0.7.0 — 2026-12-01
 
 - **Security scans before the security gate, at no token cost.** A crew can have a *scan command*. kovan runs it

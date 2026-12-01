@@ -912,8 +912,8 @@ class ScanAndReportTests(CrewTestCase):
         for b in c['board']:
             b['ts'] = mid                                                      # everything happened in the shift
         c['options']['hours'] = hours
-        server.MANAGER.limit = {'five_hour': {'percent': 42, 'resets_at': end + 3600},
-                                'seven_day': {'percent': 61, 'resets_at': end + 86400}}
+        server.MANAGER.limit = {'five_hour': {'percent': 42, 'resets_at': end - 60},          # reset since the reading
+                                'seven_day': {'percent': 61, 'resets_at': end + 86400}, 'ts': end - 1800}
         self.crews.shift_report(c)
         r = c['report']
         self.assertEqual(r['id'], int(end))
@@ -921,14 +921,17 @@ class ScanAndReportTests(CrewTestCase):
         first, done = r['body'].splitlines()[:2]
         self.assertTrue(first.startswith('1 done (%s); milestone 2/2 “Step 2”' % m['commit']), first)
         self.assertEqual(done, 'Done this shift: Step 1 — commit %s.' % m['commit'])
-        self.assertIn('Usage: 5-hour 42%, 7-day 61% (resets ', r['body'])
+        self.assertIn('Usage at the last reading (%s): 5-hour 42%% (reset at %s), 7-day 61%% (resets ' % (
+            crew.when(end - 1800), crew.when(end - 60)), r['body'])
         self.assertEqual([b['kind'] for b in c['board']].count('report'), 1)
         self.crews.shift_report(c)                                              # once per shift
         self.assertEqual([b['kind'] for b in c['board']].count('report'), 1)
         c['options']['lang'] = 'tr'
         title, body = self.crews.report_text(c, start, end)
         self.assertIn('vardiya raporu', title)
-        self.assertIn('Kullanım: 5 saatlik %42, 7 günlük %61', body)
+        self.assertIn('kullanım: 5 saatlik %42 (', body)
+        del m['done_at']                                                       # finished before 0.7.0: the boardroom says when
+        self.assertEqual(crew.done_time(c, m), mid)
 
     def test_no_report_for_an_idle_shift_a_late_one_or_without_hours(self):
         hours, start, end = self.shift()

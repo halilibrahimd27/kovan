@@ -894,6 +894,17 @@ def last_shift(hours, t=None):
     return None
 
 
+def done_time(crew, m):
+    """When a milestone was finished (epoch ms): recorded since 0.7.0, else its “… is done” line in the boardroom."""
+    if m.get('status') != 'done':
+        return None
+    if m.get('done_at'):
+        return m['done_at']
+    lines = [e['ts'] for e in crew.get('board') or [] if e.get('kind') == 'milestone' and e.get('milestone') == m.get('id')
+             and str(e.get('text') or '').startswith('“')]
+    return lines[-1] if lines else None
+
+
 def branch_link(directory, git_info):
     """The crew's branch on GitLab / GitHub (None if the remote is unknown)."""
     link = ci.request_link(directory, git_info) if git_info and git_info.get('branch') else None
@@ -910,15 +921,15 @@ REPORT_TEXT = {
            'commit': 'commit %s', 'pushed': 'pushed to %s', 'not_pushed': 'NOT pushed (%s)', 'now': 'Now: %s',
            'm': 'milestone %d/%d “%s”', 'all_done': 'all milestones are done', 'blocked': 'BLOCKED — %s (waiting for you)',
            'paused_usage': 'paused at the usage limit, resumes %s', 'paused_hours': 'resting, resumes %s',
-           'paused_you': 'paused by you', 'stopped': 'stopped', 'working': 'working', 'usage': 'Usage: %s.',
-           'five': '5-hour %d%%', 'week': '7-day %d%% (resets %s)', 'branch': 'Branch: %s', 'short_done': '%d done (%s)',
+           'paused_you': 'paused by you', 'stopped': 'stopped', 'working': 'working', 'usage': 'Usage at the last reading (%s): %s.',
+           'five': '5-hour %d%%', 'five_reset': '5-hour %d%% (reset at %s)', 'week': '7-day %d%% (resets %s)', 'branch': 'Branch: %s', 'short_done': '%d done (%s)',
            'short_none': 'nothing finished'},
     'tr': {'title': '%s · vardiya raporu (%s–%s)', 'done': 'Bu vardiyada biten: %s.', 'none': 'Bu vardiyada kilometre taşı bitmedi.',
            'commit': 'commit %s', 'pushed': '%s dalına push edildi', 'not_pushed': 'push EDİLMEDİ (%s)', 'now': 'Şimdi: %s',
            'm': 'kilometre taşı %d/%d “%s”', 'all_done': 'bütün kilometre taşları bitti', 'blocked': 'TAKILDI — %s (seni bekliyor)',
            'paused_usage': 'kullanım sınırında duraklıyor, devam %s', 'paused_hours': 'dinleniyor, devam %s',
-           'paused_you': 'senin tarafından duraklatıldı', 'stopped': 'durduruldu', 'working': 'çalışıyor', 'usage': 'Kullanım: %s.',
-           'five': '5 saatlik %%%d', 'week': '7 günlük %%%d (sıfırlanma %s)', 'branch': 'Dal: %s', 'short_done': '%d taş bitti (%s)',
+           'paused_you': 'senin tarafından duraklatıldı', 'stopped': 'durduruldu', 'working': 'çalışıyor', 'usage': 'Son okumada (%s) kullanım: %s.',
+           'five': '5 saatlik %%%d', 'five_reset': '5 saatlik %%%d (%s’de sıfırlandı)', 'week': '7 günlük %%%d (sıfırlanma %s)', 'branch': 'Dal: %s', 'short_done': '%d taş bitti (%s)',
            'short_none': 'biten taş yok'},
 }
 
@@ -1829,7 +1840,7 @@ class Crews:
         T = REPORT_TEXT[lang]
         plan = (crew.get('plan') or {}).get('milestones') or []
         git_info = crew.get('git')
-        done = [m for m in plan if m.get('done_at') and start * 1000 <= m['done_at'] < end * 1000 + 60000]
+        done = [m for m in plan if start * 1000 <= (done_time(crew, m) or 0) < end * 1000 + 60000]
         items = []
         for m in done:
             note = m.get('done_note') or ''
@@ -1856,18 +1867,22 @@ class Crews:
             else:
                 state = T['working']
             now = ' — '.join(x for x in (where, state) if x)
-        lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or (server.MANAGER.limit if server.MANAGER else None) or {}
+        # The last reading as it was (with its time): at the end of a night shift the 5-hour window has often reset
+        # already, and that reading is still what the crew used.
+        lim = (server.MANAGER.limit if server.MANAGER else None) or {}
         use = []
         five, week = lim.get('five_hour') or {}, lim.get('seven_day') or {}
         if five.get('percent') is not None:
-            use.append(T['five'] % five['percent'])
+            reset = five.get('resets_at')
+            use.append(T['five_reset'] % (five['percent'], when(reset)) if reset and reset <= time.time() else
+                       T['five'] % five['percent'])
         if week.get('percent') is not None:
             use.append(T['week'] % (week['percent'], when(week['resets_at']) if week.get('resets_at') else '?'))
         short = (T['short_done'] % (len(done), ', '.join(m.get('commit') or m['title'][:20] for m in done))) if done else T['short_none']
         lines = ['%s; %s' % (short, now)]
         lines.append(T['done'] % '; '.join(items) if items else T['none'])
         if use:
-            lines.append(T['usage'] % ', '.join(use))
+            lines.append(T['usage'] % (when(lim['ts']) if lim.get('ts') else '?', ', '.join(use)))
         link = branch_link(crew['dir'], git_info)
         if link:
             lines.append(T['branch'] % link)
