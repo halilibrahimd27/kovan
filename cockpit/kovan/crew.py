@@ -916,15 +916,22 @@ def branch_link(directory, git_info):
     return link.split('/compare/', 1)[0] + '/commits/' + quote(git_info['branch'], safe='/')
 
 
+def worked(crew, start, end):
+    """Did the crew do any work between start and end (seconds)? Its board says: a brief, a hand-off, a verdict…"""
+    return any(start * 1000 <= e['ts'] < end * 1000 and
+               e['kind'] in ('handoff', 'verdict', 'check', 'milestone', 'brief', 'blocked', 'replan')
+               for e in crew.get('board') or [])
+
+
 REPORT_TEXT = {
-    'en': {'title': '%s · shift report (%s–%s)', 'done': 'Done this shift: %s.', 'none': 'No milestone finished this shift.',
+    'en': {'title': '%s · shift report (%s–%s)', 'done': 'Done this shift: %s.', 'none': 'No milestone finished this shift.', 'idle': 'The usage limit took this shift: no work was done.',
            'commit': 'commit %s', 'pushed': 'pushed to %s', 'not_pushed': 'NOT pushed (%s)', 'now': 'Now: %s',
            'm': 'milestone %d/%d “%s”', 'all_done': 'all milestones are done', 'blocked': 'BLOCKED — %s (waiting for you)',
            'paused_usage': 'paused at the usage limit, resumes %s', 'paused_hours': 'resting, resumes %s',
            'paused_you': 'paused by you', 'stopped': 'stopped', 'working': 'working', 'usage': 'Usage at the last reading (%s): %s.',
            'five': '5-hour %d%%', 'five_reset': '5-hour %d%% (reset at %s)', 'week': '7-day %d%% (resets %s)', 'branch': 'Branch: %s', 'short_done': '%d done (%s)',
            'short_none': 'nothing finished'},
-    'tr': {'title': '%s · vardiya raporu (%s–%s)', 'done': 'Bu vardiyada biten: %s.', 'none': 'Bu vardiyada kilometre taşı bitmedi.',
+    'tr': {'title': '%s · vardiya raporu (%s–%s)', 'done': 'Bu vardiyada biten: %s.', 'none': 'Bu vardiyada kilometre taşı bitmedi.', 'idle': 'Bu vardiyayı kullanım sınırı aldı: iş yapılmadı.',
            'commit': 'commit %s', 'pushed': '%s dalına push edildi', 'not_pushed': 'push EDİLMEDİ (%s)', 'now': 'Şimdi: %s',
            'm': 'kilometre taşı %d/%d “%s”', 'all_done': 'bütün kilometre taşları bitti', 'blocked': 'TAKILDI — %s (seni bekliyor)',
            'paused_usage': 'kullanım sınırında duraklıyor, devam %s', 'paused_hours': 'dinleniyor, devam %s',
@@ -1729,7 +1736,7 @@ class Crews:
             if hours and not in_hours(hours, resume_at):
                 resume_at = next_open(hours, resume_at)
             crew.update(paused_from=crew['phase'], phase='paused', reason='usage limit',
-                        resume_at=int(resume_at * 1000), pause_kind='quota')
+                        resume_at=int(resume_at * 1000), pause_kind='quota', paused_at=now_ms())
             self.say(crew, 'finance', 'Pausing: the %s usage window is at %d%% (limit %d%%).%s' % (
                 label, w['percent'], crew['options'][opt], ' I will resume at %s.' % when(resume_at) if resume_at else ''),
                 kind='finance')
@@ -1769,7 +1776,7 @@ class Crews:
                   if w and w.get('resets_at') and w['resets_at'] > time.time()]
         resume_at = min(resets) + 60 if resets else time.time() + 1800
         crew.update(paused_from=crew['phase'], phase='paused', reason='usage limit', resume_at=int(resume_at * 1000),
-                    pause_kind='quota')
+                    pause_kind='quota', paused_at=now_ms())
         self.say(crew, 'finance', 'The account hit a usage limit (%s). Pausing until %s; then %s continues where it stopped.' % (
             server.clip(text.strip(), 120), when(resume_at), role_title(crew, wait['role'])), kind='finance')
 
@@ -1840,8 +1847,10 @@ class Crews:
         crew['report_for'] = int(end)
         if time.time() - end > REPORT_LATE or end * 1000 <= (crew.get('created_at') or 0):
             return
-        board = [e for e in crew.get('board') or [] if start * 1000 <= e['ts'] < end * 1000]
-        if not any(e['kind'] in ('handoff', 'verdict', 'check', 'milestone', 'brief', 'blocked', 'replan') for e in board):
+        # A shift the usage limit took (the crew paused in it, often right at its start) is reported too: you expect a
+        # report each morning, and silence would read as "the crew worked". The shifts that follow in the same pause
+        # had nothing new to say and stay quiet.
+        if not worked(crew, start, end) and not start * 1000 <= (crew.get('paused_at') or 0) < end * 1000:
             return                                      # the crew did nothing this shift: no report
         title, body = self.report_text(crew, start, end)
         crew['report'] = {'id': int(end), 'title': title, 'body': body}
@@ -1892,7 +1901,7 @@ class Crews:
                 use.append(T['week'] % (seen['week'], when(seen['week_reset']) if seen.get('week_reset') else '?'))
         short = (T['short_done'] % (len(done), ', '.join(m.get('commit') or m['title'][:20] for m in done))) if done else T['short_none']
         lines = ['%s; %s' % (short, now)]
-        lines.append(T['done'] % '; '.join(items) if items else T['none'])
+        lines.append(T['done'] % '; '.join(items) if items else T['none'] if worked(crew, start, end) else T['idle'])
         if use:
             lines.append(T['usage'] % (when(seen['at']), ', '.join(use)))
         link = branch_link(crew['dir'], git_info)

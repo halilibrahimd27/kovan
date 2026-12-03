@@ -952,6 +952,31 @@ class ScanAndReportTests(CrewTestCase):
         self.crews.shift_report(c)
         self.assertNotIn('report_for', c)                                       # switched off
 
+    def test_a_shift_the_usage_limit_took_is_reported_once(self):
+        hours, start, end = self.shift()
+        c = self.new()
+        c['created_at'] = int(start * 1000) - 3600000
+        c['options']['hours'] = hours
+        for b in c['board']:
+            b['ts'] = int(start * 1000) - 60000                                 # no work in the shift
+        c.update(phase='paused', pause_kind='quota', resume_at=int((end + 86400) * 1000),
+                 paused_at=int(start * 1000) + 60000)                          # the 7-day limit at the shift's start
+        c.setdefault('usage', {})['seen'] = {'five': 0, 'five_reset': None, 'week': 74, 'week_reset': end + 3600,
+                                             'at': int(start + 60)}
+        self.crews.shift_report(c)
+        lines = c['report']['body'].splitlines()
+        self.assertIn('nothing finished; ', lines[0])
+        self.assertIn('paused at the usage limit, resumes %s' % crew.when(end + 86400), lines[0])
+        self.assertEqual(lines[1], 'The usage limit took this shift: no work was done.')
+        self.assertIn('7-day 74%', lines[2])
+        c['options']['lang'] = 'tr'
+        self.assertIn('Bu vardiyayı kullanım sınırı aldı', self.crews.report_text(c, start, end)[1])
+        c.pop('report_for')
+        c.pop('report')
+        c['paused_at'] = int(start * 1000) - 86400000                           # the next shift of the same pause…
+        self.crews.shift_report(c)
+        self.assertIsNone(c.get('report'))                                      # …is quiet
+
     def test_branch_links(self):
         with mock.patch.object(ci, 'remote_url', return_value='git@gitlab.example.org:group/proj.git'):
             self.assertEqual(crew.branch_link(self.work, {'branch': 'feature/m1', 'base': 'main'}),

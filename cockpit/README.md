@@ -212,7 +212,8 @@ and most can be changed later under **Settings → Edit** on the crew page:
   It runs once per reviewed tree and costs no tokens.
 - **Shift report** (on with working hours). When a shift ends, a short report goes to the boardroom and your
   notification channels: the milestones finished with their commits and branch, where the crew is now, the usage,
-  and a link to the branch. Nothing is sent for a shift in which the crew did nothing.
+  and a link to the branch. A shift the usage limit took (the crew paused at the limit in it) gets a short report
+  that says so; nothing is sent for the later shifts of the same pause or for a shift in which the crew did nothing.
 - **Advisor.** Before you approve the plan, an advisor reviews it once with read-only tools. It is either a fresh
   session that reads the project, which is cheap, or one of your existing sessions, for example the one where you
   designed the project. An existing session is asked in a fork (`--fork-session`), so its own conversation is left

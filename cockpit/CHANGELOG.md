@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.3 — 2026-12-03
+
+- **A shift the usage limit took is reported too.** When the crew pauses at a usage limit during a shift, often right
+  at its start, the shift report says so: nothing finished, paused at the limit, when it resumes and the reading
+  that paused it. Before, such a shift sent nothing and the silence read as a night of work. The later shifts of the
+  same pause stay quiet.
+
 ## 0.7.2 — 2026-12-01
 
 - **The shift report's usage is the crew's own last reading in that shift**, kept with the crew, so a restart or
