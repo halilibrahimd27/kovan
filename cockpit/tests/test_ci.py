@@ -218,3 +218,39 @@ class CiFlowTests(CiTestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SnapshotTests(CiTestCase):
+    def status(self):
+        return sh(self.work, 'git', 'status', '--porcelain=v1', '-uall')
+
+    def test_uncommitted_work_is_kept_without_touching_the_tree(self):
+        self.assertIsNone(ci.snapshot(self.work, 'c1'))                            # clean: nothing to keep
+        with open(os.path.join(self.work, 'README.md'), 'a') as f:
+            f.write('more\n')
+        with open(os.path.join(self.work, 'new.py'), 'w') as f:
+            f.write('x = 1\n')
+        with open(os.path.join(self.work, '.gitignore'), 'w') as f:
+            f.write('secret.env\n')
+        with open(os.path.join(self.work, 'secret.env'), 'w') as f:
+            f.write('TOKEN=x\n')
+        sh(self.work, 'git', 'add', 'new.py')                                       # one staged, the rest not
+        before, index = self.status(), sh(self.work, 'git', 'diff', '--cached', '--name-only')
+        ref = ci.snapshot(self.work, 'c1')
+        self.assertTrue(ref.startswith('refs/kovan/wip/c1/'), ref)
+        self.assertEqual((self.status(), sh(self.work, 'git', 'diff', '--cached', '--name-only')), (before, index))
+        files = sh(self.work, 'git', 'ls-tree', '-r', '--name-only', ref).split()
+        self.assertEqual(sorted(files), ['.gitignore', 'README.md', 'new.py'])     # ignored files stay out
+        self.assertIn('more', sh(self.work, 'git', 'show', ref + ':README.md'))
+        self.assertEqual(sh(self.work, 'git', 'rev-parse', ref + '^'), sh(self.work, 'git', 'rev-parse', 'HEAD'))
+        self.assertEqual(ci.snapshot(self.work, 'c1'), ref)                         # same work: no second copy
+        self.assertEqual(sh(self.work, 'git', 'branch', '--format=%(refname:short)').split(), ['main'])
+        for i in range(ci.WIP_KEEP + 2):
+            with open(os.path.join(self.work, 'new.py'), 'a') as f:
+                f.write('y = %d\n' % i)
+            with mock.patch.object(ci.time, 'strftime', return_value='2099010%d-000000' % i):
+                ci.snapshot(self.work, 'c1')
+        kept = sh(self.work, 'git', 'for-each-ref', '--format=%(refname)', 'refs/kovan/wip/c1').split()
+        self.assertEqual(len(kept), ci.WIP_KEEP)
+        self.assertIn('refs/kovan/wip/c1/20990106-000000', kept)                    # the newest stay
+        self.assertIsNone(ci.snapshot(self.tmp, 'c1'))                              # not a repository

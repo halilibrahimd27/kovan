@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.1 — 2026-12-04
+
+- **Role sessions refuse messages from other Claude sessions** (`crossSessionInbound: refuse`, also for the scout
+  and the advisor). A broadcast can no longer wake a role outside the working hours or steer it.
+- **A long usage pause rests the crew.** When a usage limit pauses the crew for more than an hour, the idle command
+  runs as at the end of the working hours (containers no longer stay up for days).
+- **The uncommitted work is kept** when the crew rests, pauses for long or is blocked: a local commit under
+  `refs/kovan/wip/<crew>/`, made with a temporary index, so the working tree, the index and the branches are
+  untouched. The newest five stay.
+- **Notes for a later milestone.** A note (`/api/crew/note` with `milestone`: its id or number) waits until that
+  milestone is being worked on.
+
 ## 0.8.0 — 2026-12-04
 
 - **With the advisor approving, it answers the crew's blockers too.** When a role reports it is stuck, or a

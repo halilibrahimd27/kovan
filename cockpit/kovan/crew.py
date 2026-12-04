@@ -64,7 +64,8 @@ EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'quota_pause',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window',
                     'scout', 'scout_model', 'scan_command', 'scan_timeout', 'report'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
-UNBLOCK_ROUNDS = 2          # with the advisor approving: it answers a milestone's blockers this many times, then you do
+UNBLOCK_ROUNDS = 2
+REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
 # Added to every role's charter: whatever a role reads stays in its context and is paid for on every later step.
 ECONOMY = ("\nWork economically: everything you read stays in your context and is paid for again on every later step. "
            "Find what you need with Grep or Glob and read only the relevant part of a large file (offset and limit); "
@@ -148,6 +149,7 @@ TR_LINES = [
     (r'^The crew starts at ([\d.: ]+)\.$', r'Ekibin başlama saati: \1.'),
     (r'^Start time — the crew begins\.$', 'Başlama saati geldi — ekip başlıyor.'),
     (r'^Ran `(.+)` \(exit (\d+)\)\.$', r'`\1` çalıştırıldı (çıkış kodu \2).'),
+    (r'^Kept the uncommitted work in `(.+)`\.$', r'Commit edilmemiş iş `\1` altında saklandı.'),
     (r'^Settings changed: (.*)\.$', lambda m: 'Ayarlar değişti: %s.' % ', '.join(OPTION_TR.get(k, k) for k in m.group(1).split(', '))),
     (r'^Asking (.+) to review the plan before you approve it\.$', r'Planı onaylamadan önce \1 gözden geçiriyor.'),
     (r'^The advisor could not review the plan: ', 'Danışman planı gözden geçiremedi: '),
@@ -972,7 +974,7 @@ def advise(advisor, prompt, crew_dir):
     if not binary:
         return None, None, 'could not find the claude executable'
     args = [binary, '-p', '--output-format=json', '--tools=Read,Grep,Glob', '--permission-mode=default',
-            '--disallowedTools=' + ','.join(SECRET_RULES)]
+            '--disallowedTools=' + ','.join(SECRET_RULES), '--settings={"crossSessionInbound":"refuse"}']
     cwd = crew_dir
     if advisor.get('sid'):
         t = server.STORE.transcripts.get(advisor['sid']) if server.STORE else None
@@ -1043,6 +1045,7 @@ def role_settings(crew):
     ceiling, 5-minute cache writes, a cap on inline command output, the read guard (readguard.py) that answers a Read
     of a whole large document with its outline, and the crew's denied commands as deny rules."""
     settings = {'promptCacheTtl': ROLE_CACHE_TTL, 'bashOutputMaxChars': BASH_OUTPUT_CHARS,
+                'crossSessionInbound': 'refuse',     # other Claude sessions cannot message a role (or wake it up)
                 'hooks': {'PreToolUse': [{'matcher': 'Read', 'hooks': [{
                     'type': 'command', 'timeout': 10,
                     'command': '%s %s' % (shlex.quote(sys.executable),
@@ -1593,13 +1596,21 @@ class Crews:
             server.log('action: crew %s settings %s' % (crew_id, ','.join(changed)))
             return self.detail(crew)
 
-    def run_idle(self, crew):
-        """The crew rests (end of the working day) or is finished: run its idle command, e.g. "make down"."""
-        command = crew['options'].get('idle_command')
-        if not command or self.read_only:
+    def run_idle(self, crew, command=True):
+        """The crew rests (end of the working day, a long usage pause), is blocked or is finished: first keep its
+        uncommitted work under refs/kovan/wip/ (a long pause must not risk it), then run its idle command, e.g.
+        "make down" (not for a blocker: you may want to look at the running stack)."""
+        command = crew['options'].get('idle_command') if command else None
+        if self.read_only or not (command or crew.get('git')):
             return
 
         def work():
+            ref = ci.snapshot(crew['dir'], crew['id']) if crew.get('git') else None
+            if ref:
+                with self.lock:
+                    self.say(crew, 'kovan', 'Kept the uncommitted work in `%s`.' % ref, kind='status')
+            if not command:
+                return
             try:
                 r = subprocess.run(command, shell=True, cwd=crew['dir'], capture_output=True, text=True,  # noqa: S602
                                    timeout=900, env=check_env())
@@ -1610,7 +1621,9 @@ class Crews:
                 self.say(crew, 'kovan', 'Ran `%s` (exit %d).' % (command, code), kind='status')
         threading.Thread(target=work, daemon=True, name='crew-idle').start()
 
-    def note(self, crew_id, text, role=None):
+    def note(self, crew_id, text, role=None, milestone=None):
+        """A note for the crew's roles (or one role), delivered with its next task; with a milestone (its id or its
+        number in the plan), only once that milestone is being worked on."""
         text = str(text or '').strip()[:4000]
         if not text:
             raise server.KovanError('empty note')
@@ -1618,16 +1631,28 @@ class Crews:
             crew = self.get(crew_id)
             if role and role not in crew_roles(crew):
                 raise server.KovanError('unknown role')
+            plan = (crew.get('plan') or {}).get('milestones') or []
+            if milestone not in (None, ''):
+                ids = [m['id'] for m in plan]
+                if str(milestone).isdigit() and 1 <= int(milestone) <= len(plan):
+                    milestone = ids[int(milestone) - 1]
+                if milestone not in ids:
+                    raise server.KovanError('unknown milestone')
+            else:
+                milestone = None
             note = {'ts': now_ms(), 'text': text, 'role': role, 'delivered': False}
+            if milestone:
+                note['milestone'] = milestone
             wait = crew.get('wait') or {}
             target = role or wait.get('role')
             s = server.MANAGER.owned((crew.get('roles') or {}).get(target)) if target else None
-            if s and (not role or role == wait.get('role')) and s.status == 'working':
+            now_on = not milestone or (0 <= crew.get('current', 0) < len(plan) and plan[crew['current']]['id'] == milestone)
+            if s and now_on and (not role or role == wait.get('role')) and s.status == 'working':
                 # The session is mid-turn: Claude Code absorbs a queued message into the running turn.
                 s.send('Operator note: ' + text, [])
                 note['delivered'] = True
             crew.setdefault('notes', []).append(note)
-            self.say(crew, 'you', text, kind='note', to=role)
+            self.say(crew, 'you', text, kind='note', to=role, milestone=milestone)
         return {'ok': True, 'delivered': note['delivered']}
 
     # ---- orchestration
@@ -1648,8 +1673,10 @@ class Crews:
 
     def pending_notes(self, crew, role):
         out = []
+        plan = (crew.get('plan') or {}).get('milestones') or []
+        current = plan[crew['current']]['id'] if 0 <= crew.get('current', 0) < len(plan) else None
         for n in crew.get('notes') or []:
-            if not n['delivered'] and (n.get('role') in (None, role)):
+            if not n['delivered'] and n.get('role') in (None, role) and n.get('milestone') in (None, current):
                 out.append(n['text'])
                 n['delivered'] = True
         return ('\n\nNotes from the operator (follow them):\n' + '\n'.join('- ' + t for t in out)) if out else ''
@@ -1732,6 +1759,8 @@ class Crews:
             self.say(crew, 'finance', 'Pausing: the %s usage window is at %d%% (limit %d%%).%s' % (
                 label, w['percent'], crew['options'][opt], ' I will resume at %s.' % when(resume_at) if resume_at else ''),
                 kind='finance')
+            if resume_at - time.time() > REST_AFTER:
+                self.run_idle(crew)                         # a long pause is a rest: keep the work, stop the stack
             return True
         return False
 
@@ -1771,6 +1800,8 @@ class Crews:
                     pause_kind='quota', paused_at=now_ms())
         self.say(crew, 'finance', 'The account hit a usage limit (%s). Pausing until %s; then %s continues where it stopped.' % (
             server.clip(text.strip(), 120), when(resume_at), role_title(crew, wait['role'])), kind='finance')
+        if resume_at - time.time() > REST_AFTER:
+            self.run_idle(crew)
 
     def account(self, crew, role, s):
         """Add a finished turn's tokens to the role, to the milestone (or the planning) and note the usage windows."""
@@ -2501,6 +2532,7 @@ class Crews:
                      'skip it, or stop.' % (m['title'], m['attempts']), kind='blocked', milestone=m['id'])
             self.advisor_unblocks(crew, m, 'The milestone did not pass after %d attempts. The last feedback:\n%s' % (
                 m['attempts'], server.clip(feedback, 3000)))
+            self.run_idle(crew, command=False)
         else:
             crew['step'] = 'develop'
             self.say(crew, who, 'Back to the Developer (attempt %d/%d).' % (m['attempts'] + 1, crew['options']['max_attempts']),
@@ -2516,6 +2548,7 @@ class Crews:
             self.say(crew, 'developer', 'I am blocked: %s' % (data.get('blocker') or summary), kind='blocked', to='you',
                      milestone=m['id'])
             self.advisor_unblocks(crew, m, str(data.get('blocker') or summary))
+            self.run_idle(crew, command=False)
             return
         files = [str(f) for f in (data.get('files') or [])][:20]
         m['log'].append({'ts': now_ms(), 'who': 'developer', 'result': 'done', 'text': m['dev_summary'], 'files': files})

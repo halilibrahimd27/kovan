@@ -12,10 +12,12 @@ The status command gets the commit as {sha} (and the branch as {branch}) and ans
 0 = green, 75 = still running, anything else = red (its output is shown to the Developer).
 """
 import json
+import os
 import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 import time
 from urllib.parse import quote, urlsplit
 
@@ -31,6 +33,46 @@ def run(cwd, args, timeout=60, env=None):
         return r.returncode, r.stdout or '', r.stderr or ''
     except (OSError, subprocess.TimeoutExpired) as e:
         return 1, '', str(e)
+
+
+WIP_KEEP = 5
+
+
+def snapshot(directory, name):
+    """Keep the uncommitted work (tracked changes and new files that .gitignore does not exclude) as a commit under
+    refs/kovan/wip/<name>/, without touching the working tree, the index or any branch; the newest WIP_KEEP stay.
+    Returns the ref, or None when there is nothing new to keep (or no git)."""
+    if not os.path.isdir(os.path.join(directory, '.git')) and run(directory, ['git', 'rev-parse', '--git-dir'])[0]:
+        return None
+    code, head, _ = run(directory, ['git', 'rev-parse', '-q', '--verify', 'HEAD'])
+    if code:
+        return None
+    head = head.strip()
+    fd, index = tempfile.mkstemp(prefix='kovan-index-')
+    os.close(fd)
+    env = dict(os.environ, GIT_INDEX_FILE=index)
+    try:
+        if run(directory, ['git', 'read-tree', head], env=env)[0] or run(directory, ['git', 'add', '-A'], timeout=300, env=env)[0]:
+            return None
+        code, tree, _ = run(directory, ['git', 'write-tree'], env=env)
+    finally:
+        os.remove(index)
+    tree = tree.strip()
+    if code or not tree or tree == run(directory, ['git', 'rev-parse', head + '^{tree}'])[1].strip():
+        return None                                         # a clean tree: nothing to keep
+    base = 'refs/kovan/wip/' + re.sub(r'[^A-Za-z0-9._-]+', '-', name)
+    last = run(directory, ['git', 'for-each-ref', '--sort=-refname', '--format=%(refname) %(tree)', base])[1].split('\n')[0].split()
+    if len(last) == 2 and last[1] == tree:
+        return last[0]                                      # the same work is already kept
+    code, commit, _ = run(directory, ['git', '-c', 'user.name=kovan', '-c', 'user.email=kovan@localhost', 'commit-tree',
+                                      tree, '-p', head, '-m', 'kovan: uncommitted work of %s' % name])
+    ref = '%s/%s' % (base, time.strftime('%Y%m%d-%H%M%S'))
+    if code or run(directory, ['git', 'update-ref', ref, commit.strip()])[0]:
+        return None
+    refs = run(directory, ['git', 'for-each-ref', '--sort=-refname', '--format=%(refname)', base])[1].split()
+    for old in refs[WIP_KEEP:]:
+        run(directory, ['git', 'update-ref', '-d', old])
+    return ref
 
 
 def remote_url(directory):

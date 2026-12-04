@@ -53,7 +53,8 @@ you watch them talk in the **boardroom**. It is a single Python package with no 
   a merge request (GitLab, via push options) at the end, and wait for the project's **real CI** after every
   commit — GitHub Actions, commit statuses from Jenkins and others, GitLab pipelines (via `glab`), or a status
   command of your own. A red CI sends the milestone back to the Developer with the failing jobs and their logs.
-- Steering notes reach a working role immediately, otherwise its next task. Pause, resume, stop, retry, skip.
+- Steering notes reach a working role immediately, otherwise its next task; a note can wait for a later milestone.
+  Pause, resume, stop, retry, skip.
 - A narrow permission policy answers routine prompts; everything else waits for you (see [SECURITY.md](SECURITY.md#crews)).
 - The finance officer pauses a crew before the 5-hour usage window runs out and resumes it afterwards.
 
@@ -205,7 +206,9 @@ and most can be changed later under **Settings → Edit** on the crew page:
 - **Branch, push command and commit trailer**, e.g. `feature/m1-sso`, your own push script with `{branch}`, and a
   `Co-Authored-By:` line. With a push command the crew pushes after every milestone. At the end it gives you a
   link that opens the merge or pull request with the branches filled in; opening it is up to you.
-- **Idle command.** Runs when the crew rests for the day or finishes, e.g. `make down`.
+- **Idle command.** Runs when the crew rests for the day, pauses at a usage limit for more than an hour, or
+  finishes, e.g. `make down`. Before it, kovan keeps the uncommitted work (also when the crew is blocked) as a
+  commit under `refs/kovan/wip/<crew>/`, without touching the working tree, the index or a branch; the newest five stay.
 - **Security scans.** A command kovan runs itself right before the Security auditor reads a milestone, e.g. a script
   that runs your CI's scanners (secrets, SAST, dependencies, malicious packages) on the working tree. Its report goes
   into the auditor's task, so the auditor confirms or dismisses real findings instead of hunting for mechanical ones.

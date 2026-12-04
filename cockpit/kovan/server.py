@@ -2021,7 +2021,9 @@ class Handler(BaseHTTPRequestHandler):
             return CREWS.update_options(str(b.get('id') or '')[:40], b.get('options'))
         if path == '/api/crew/note':
             role = b.get('role') or None
-            return CREWS.note(str(b.get('id') or '')[:40], b.get('text'), str(role) if role else None)
+            milestone = b.get('milestone')
+            return CREWS.note(str(b.get('id') or '')[:40], b.get('text'), str(role) if role else None,
+                              str(milestone)[:40] if milestone not in (None, '') else None)
         if path == '/api/swarm/command':
             return self.swarm().command(str(b.get('intent') or ''), b.get('project'), b.get('text'), b.get('role'))
         return None

@@ -1025,6 +1025,45 @@ class ScanAndReportTests(CrewTestCase):
         self.crews.shift_report(c)
         self.assertIsNone(c.get('report'))                                      # …is quiet
 
+    def test_roles_refuse_messages_from_other_sessions(self):
+        c = self.new()
+        self.assertEqual(json.loads(crew.role_settings(c))['crossSessionInbound'], 'refuse')
+        self.drive(c, self.waiting_on(c, 'planner'))
+        args = server.MANAGER.launches[-1]['extra_args']
+        settings = json.loads(next(a for a in args if a.startswith('--settings='))[len('--settings='):])
+        self.assertEqual(settings['crossSessionInbound'], 'refuse')
+
+    def test_a_note_for_a_later_milestone_waits_for_it(self):
+        c = self.new(replan='auto')
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(2)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        second = c['plan']['milestones'][1]['id']
+        self.crews.note(c['id'], 'Pin the base image by digest.', 'developer', 2)
+        self.crews.note(c['id'], 'Check the digest pin.', None, second)
+        self.assertEqual(self.crews.pending_notes(c, 'developer'), '')            # milestone 1: not yet
+        with self.assertRaisesRegex(server.KovanError, 'unknown milestone'):
+            self.crews.note(c['id'], 'x', None, 'nope')
+        c['current'] = 1
+        notes = self.crews.pending_notes(c, 'developer')
+        self.assertIn('Pin the base image by digest.', notes)
+        self.assertIn('Check the digest pin.', notes)
+        self.assertEqual(self.crews.pending_notes(c, 'developer'), '')            # once
+
+    def test_a_long_usage_pause_rests_the_crew_a_short_one_does_not(self):
+        c = self.new()
+        c['phase'] = 'building'
+        with mock.patch.object(self.crews, 'run_idle') as idle:
+            server.MANAGER.limit = {'seven_day': {'percent': 99, 'resets_at': time.time() + 2 * 86400},
+                                    'five_hour': {'percent': 3}}
+            self.assertTrue(self.crews.quota_exceeded(c))
+            idle.assert_called_once_with(c)
+            c['phase'] = 'building'
+            server.MANAGER.limit = {'five_hour': {'percent': 99, 'resets_at': time.time() + 600},
+                                    'seven_day': {'percent': 3}}
+            self.assertTrue(self.crews.quota_exceeded(c))
+            idle.assert_called_once()                                               # ten minutes: no rest
+
     def test_branch_links(self):
         with mock.patch.object(ci, 'remote_url', return_value='git@gitlab.example.org:group/proj.git'):
             self.assertEqual(crew.branch_link(self.work, {'branch': 'feature/m1', 'base': 'main'}),
