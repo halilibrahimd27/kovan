@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0 — 2026-12-04
+
+- **Crew trace.** Every crew appends what it does to `~/.local/state/kovan/traces/<crew>.jsonl`, one JSON object
+  per line in a stable, versioned shape: state changes, each role turn with its model, effort, tokens and the
+  decision it returned, the security scans, the advisor's answers, commits and finished milestones, usage readings,
+  your actions and every boardroom line. The boardroom keeps the last few hundred lines; the trace keeps everything,
+  for studying a crew afterwards. A mistake in a trace hook is logged and never stops a crew. Per-crew setting
+  `trace` (on by default).
+- Each finished turn also keeps its per-model token counts (`modelUsage`, which includes subagents such as the scout).
+
 ## 0.8.1 — 2026-12-04
 
 - **Role sessions refuse messages from other Claude sessions** (`crossSessionInbound: refuse`, also for the scout

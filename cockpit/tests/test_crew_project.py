@@ -1025,6 +1025,43 @@ class ScanAndReportTests(CrewTestCase):
         self.crews.shift_report(c)
         self.assertIsNone(c.get('report'))                                      # …is quiet
 
+    def test_the_trace_records_turns_decisions_and_interventions(self):
+        from kovan import trace
+        c = self.new(replan='auto')
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(2)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        self.crews.note(c['id'], 'Keep it small.', 'developer')
+        with open(os.path.join(self.work, 'a.txt'), 'w') as f:
+            f.write('a\n')
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'ok', 'files': ['a.txt']}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'Good.', 'issues': [],
+                                               'commit_message': 'feat: a'}))
+        self.drive(c, lambda c: c['plan']['milestones'][0]['status'] == 'done')
+        events = trace.read(os.path.dirname(self.crews.dir), c['id'])
+        kinds = {e['kind'] for e in events}
+        self.assertTrue({'state', 'board', 'turn', 'action', 'milestone'} <= kinds, kinds)
+        self.assertTrue(all(e['v'] == trace.VERSION and e['crew'] == c['id'] and e['ts'] for e in events))
+        turns = [e for e in events if e['kind'] == 'turn']
+        self.assertEqual([t['role'] for t in turns], ['planner', 'developer', 'reviewer'])
+        review = turns[-1]
+        self.assertEqual((review['step'], review['reply']['verdict']), ('review', 'approve'))
+        self.assertEqual(review['milestone'], c['plan']['milestones'][0]['id'])
+        self.assertIn('Keep it small.', [e.get('feedback') for e in events if e['kind'] == 'action'])
+        done = [e for e in events if e['kind'] == 'milestone'][0]
+        self.assertEqual(done['status'], 'done')
+        states = [(e['phase'], e['step']) for e in events if e['kind'] == 'state']
+        self.assertIn(('building', 'review'), states)
+        self.assertEqual(len(states), len(set(map(tuple, [[e['phase'], e['step'], e['milestone'], e['reason'], e['ts']]
+                                                          for e in events if e['kind'] == 'state']))))
+        self.assertEqual(oct(os.stat(trace.path(os.path.dirname(self.crews.dir), c['id'])).st_mode & 0o777), '0o600')
+        c['options']['trace'] = False
+        n = len(trace.read(os.path.dirname(self.crews.dir), c['id']))
+        self.crews.note(c['id'], 'Not traced.', 'developer')
+        self.assertEqual(len(trace.read(os.path.dirname(self.crews.dir), c['id'])), n)
+        trace.write('/nonexistent/forbidden', 'x', 'state')                     # never raises
+
     def test_roles_refuse_messages_from_other_sessions(self):
         c = self.new()
         self.assertEqual(json.loads(crew.role_settings(c))['crossSessionInbound'], 'refuse')

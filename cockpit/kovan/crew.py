@@ -22,7 +22,7 @@ import sys
 import threading
 import time
 
-from . import ci, server
+from . import ci, server, trace
 
 ROLES = ('ideator', 'planner', 'developer', 'tester', 'reviewer')
 TITLES = {'ideator': 'Ideator', 'planner': 'Planner', 'developer': 'Developer', 'tester': 'Tester',
@@ -48,6 +48,7 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'idle_command': '',      # runs when the crew rests for the day or finishes, e.g. "make down"
                    'replan': 'auto',        # auto: the Planner reviews a milestone only when it did not pass cleanly
                    'approver': 'you',       # who approves the plan: you, or the advisor (you only watch)
+                   'trace': True,           # keep the crew trace (<state>/traces/<id>.jsonl) for later study
                    'advisor': None,         # {'sid', 'name', 'model', 'effort'}: an existing session reviews the plan
                    # keeping the roles lean (see role_settings and do_scout)
                    'context_window': 200000,  # Claude Code summarises a role's context at this size (0 = its default)
@@ -61,7 +62,7 @@ COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
-                    'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window',
+                    'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace',
                     'scout', 'scout_model', 'scan_command', 'scan_timeout', 'report'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
@@ -966,7 +967,7 @@ def short_subject(text, limit=72):
     return cut if 20 <= len(cut) <= limit else text[:limit].rstrip()
 
 
-def advise(advisor, prompt, crew_dir):
+def advise(advisor, prompt, crew_dir, info=None):
     """The advisor's one turn, read-only. With a session id: that session, forked — it answers with everything it
     knows while its own transcript stays untouched (``--fork-session``). Without: a fresh session in the workspace,
     which reads what it needs (much cheaper than forking a long conversation). Returns (text, session id, error)."""
@@ -996,6 +997,8 @@ def advise(advisor, prompt, crew_dir):
     except ValueError:
         return None, None, server.clip((r.stderr or r.stdout or 'no output').strip(), 300)
     text = str(data.get('result') or '').strip()
+    if isinstance(info, dict):                  # for the crew trace: what the advisor's turn used
+        info.update(usage=data.get('usage'), model_usage=data.get('modelUsage'), ms=data.get('duration_ms'))
     if data.get('is_error') or not text:
         return None, data.get('session_id'), server.clip(text or (r.stderr or 'empty answer').strip(), 300)
     return text, data.get('session_id'), ''
@@ -1327,7 +1330,31 @@ class Crews:
         self.reindex()
 
     # ---- persistence
+    def trace(self, crew, kind, **data):
+        """One event in the crew trace (see trace.py)."""
+        if not self.read_only and crew['options'].get('trace', True):
+            trace.write(os.path.dirname(self.dir), crew['id'], kind, **data)
+
+    def traced(self, fn, *args):
+        """Run a trace hook; a mistake in it is logged, never allowed to stop the crew."""
+        try:
+            fn(*args)
+        except Exception as e:  # noqa: BLE001
+            server.log('crew trace error: %r' % e)
+
+    def trace_state(self, crew):
+        """A state event whenever the phase, the step, the milestone, the pause or the reason changes."""
+        state = [crew.get('phase'), crew.get('step'), crew.get('current'), crew.get('pause_kind'), crew.get('reason'),
+                 crew.get('resume_at')]
+        if state != crew.get('_traced'):
+            crew['_traced'] = state
+            plan = (crew.get('plan') or {}).get('milestones') or []
+            i = crew.get('current') or 0
+            self.trace(crew, 'state', phase=state[0], step=state[1], milestone=plan[i]['id'] if 0 <= i < len(plan) else None,
+                       pause_kind=state[3], reason=state[4], resume_at=state[5])
+
     def save(self, crew):
+        self.traced(self.trace_state, crew)
         crew['updated_at'] = now_ms()
         self.revision += 1
         self.reindex()
@@ -1374,6 +1401,7 @@ class Crews:
             return
         board.append({'id': secrets.token_hex(4), 'ts': now_ms(), 'speaker': speaker, 'to': to, 'kind': kind,
                       'text': server.clip(text, 6000), 'milestone': milestone})
+        self.trace(crew, 'board', speaker=speaker, to=to, board_kind=kind, milestone=milestone, text=text)
         del board[:-BOARD_LIMIT]
         if save:
             self.save(crew)
@@ -1482,6 +1510,7 @@ class Crews:
         with self.lock:
             crew = self.get(crew_id)
             phase = crew['phase']
+            self.trace(crew, 'action', by='you', action=action, phase=phase, feedback=feedback or None, index=index)
             if action == 'approve' and phase == 'plan_review':
                 proposed = crew['plan'].get('check_command')
                 if not crew['options']['check'] and proposed:
@@ -1592,6 +1621,8 @@ class Crews:
             if crew['phase'] == 'paused' and crew.get('pause_kind') in ('hours', 'quota') and \
                     {'hours', 'quota_pause', 'weekly_pause'} & set(changed):
                 crew['resume_at'] = now_ms()        # look again: the next task pauses once more if it still has to
+            self.trace(crew, 'action', by='you', action='settings', changed=changed,
+                       options={k: crew['options'].get(k) for k in changed})
             self.say(crew, 'you', 'Settings changed: %s.' % ', '.join(changed), kind='decision')
             server.log('action: crew %s settings %s' % (crew_id, ','.join(changed)))
             return self.detail(crew)
@@ -1652,6 +1683,7 @@ class Crews:
                 s.send('Operator note: ' + text, [])
                 note['delivered'] = True
             crew.setdefault('notes', []).append(note)
+            self.trace(crew, 'action', by='you', action='note', role=role, milestone=milestone, feedback=text)
             self.say(crew, 'you', text, kind='note', to=role, milestone=milestone)
         return {'ok': True, 'delivered': note['delivered']}
 
@@ -1736,9 +1768,12 @@ class Crews:
         five, week = lim.get('five_hour') or {}, lim.get('seven_day') or {}
         if five.get('percent') is None and week.get('percent') is None:
             return
-        crew.setdefault('usage', {})['seen'] = {'five': five.get('percent'), 'five_reset': five.get('resets_at'),
-                                                'week': week.get('percent'), 'week_reset': week.get('resets_at'),
-                                                'at': int(time.time())}
+        seen = {'five': five.get('percent'), 'five_reset': five.get('resets_at'),
+                'week': week.get('percent'), 'week_reset': week.get('resets_at'), 'at': int(time.time())}
+        if {k: v for k, v in seen.items() if k != 'at'} != {k: v for k, v in (crew.get('usage') or {}).get('seen', {}).items()
+                                                           if k != 'at'}:
+            self.trace(crew, 'usage', **seen)
+        crew.setdefault('usage', {})['seen'] = seen
 
     def quota_exceeded(self, crew):
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
@@ -2090,6 +2125,7 @@ class Crews:
             crew['wait'] = None
             self.account(crew, wait['role'], s)
             data = extract_json(s.last_result)
+            self.traced(self.trace_reply, crew, wait, s, data)
             if data is None and len(s.last_result or '') < 400 and LIMIT_HIT.search(s.last_result or ''):
                 return self.pause_at_limit(crew, wait, s.last_result)
             if data is None:
@@ -2105,6 +2141,21 @@ class Crews:
         if time.time() - wait['sent_at'] > REPLY_TIMEOUT:
             raise server.KovanError('%s has been working for over %d hours' % (role_title(crew, wait['role']),
                                                                                 REPLY_TIMEOUT // 3600))
+
+    def trace_reply(self, crew, wait, s, data):
+        plan = (crew.get('plan') or {}).get('milestones') or []
+        i = crew.get('current') or 0
+        m = plan[i] if crew['phase'] == 'building' and 0 <= i < len(plan) else None
+        o = crew['options']
+        self.trace(crew, 'turn', role=wait['role'], step=wait['step'], milestone=m['id'] if m else None,
+                   attempt=m.get('attempts') if m else None, session=getattr(s, 'sid', None),
+                   model=getattr(s, 'model', None) or getattr(s, 'launch_model', None) or (o.get('models') or {}).get(wait['role']),
+                   effort=getattr(s, 'launch_effort', None) or (o.get('efforts') or {}).get(wait['role']),
+                   sent_at=int(wait['sent_at'] * 1000), usage=getattr(s, 'last_usage', None),
+                   meta=getattr(s, 'last_meta', None), retries=wait.get('retries', 0),
+                   prompt_chars=len(wait.get('prompt') or ''), tree=m.get('tree') if m else None,
+                   scan_code=((m or {}).get('scan') or {}).get('code'), reply=data,
+                   reply_chars=len(getattr(s, 'last_result', '') or ''))
 
     def handle_permissions(self, crew, s, role):
         for pid, item in list(s.permissions.items()):
@@ -2313,6 +2364,8 @@ class Crews:
             self.say(crew, 'kovan', 'The scout reads the project and prepares the Developer’s brief.')
         text, sid, usage, err = scout_run(crew, prompt)
         with self.lock:
+            self.trace(crew, 'turn', role='scout', step='scout', milestone=m['id'], session=sid, model=scout_model(crew),
+                       usage=usage, error=err or None, reply_chars=len(text or ''))
             if sid:
                 crew.setdefault('past', []).append({'role': 'scout', 'sid': sid, 'milestone': m['id']})
             if usage:
@@ -2347,8 +2400,12 @@ class Crews:
 
     def do_advise(self, crew, _):
         advisor = crew['options']['advisor']
-        text, sid, err = advise(advisor, self.advice_task(crew), crew['dir'])
+        info = {}
+        text, sid, err = advise(advisor, self.advice_task(crew), crew['dir'], info)
         with self.lock:
+            self.trace(crew, 'advisor', purpose='plan', session=sid, error=err or None, text=text,
+                       decision=(extract_json(text or '') or {}).get('verdict'), model=advisor.get('model'),
+                       effort=advisor.get('effort'), fork=bool(advisor.get('sid')), **info)
             if sid:
                 crew.setdefault('past', []).append({'role': 'advisor', 'sid': sid, 'milestone': None})
             if text:
@@ -2431,8 +2488,12 @@ class Crews:
 
     def do_unblock(self, crew, m):
         advisor = crew['options']['advisor']
-        text, sid, err = advise(advisor, self.unblock_task(crew, m), crew['dir'])
+        info = {}
+        text, sid, err = advise(advisor, self.unblock_task(crew, m), crew['dir'], info)
         with self.lock:
+            self.trace(crew, 'advisor', purpose='blocker', milestone=m['id'], blocker=m.get('blocker'), session=sid,
+                       error=err or None, text=text, decision=(extract_json(text or '') or {}).get('decision'),
+                       model=advisor.get('model'), effort=advisor.get('effort'), fork=bool(advisor.get('sid')), **info)
             if sid:
                 crew.setdefault('past', []).append({'role': 'advisor', 'sid': sid, 'milestone': m['id']})
             if crew['phase'] != 'blocked':
@@ -2687,6 +2748,8 @@ class Crews:
         with self.lock:
             crew['stats']['scans'] = crew['stats'].get('scans', 0) + 1
             m['scan'] = scan
+            self.trace(crew, 'scan', milestone=m['id'], gate=key, command=command, code=code, seconds=scan['seconds'],
+                       tree=tree, output=output)
             self.say(crew, 'kovan', 'Security scans finished (exit %d, %ds): %s' % (code, scan['seconds'], server.clip(first, 400)),
                      kind='check', to=key, milestone=m['id'])
         return scan
@@ -2756,6 +2819,14 @@ class Crews:
             if code == 0:
                 sha = git(crew['dir'], 'rev-parse', '--short', 'HEAD')[1].strip()
                 m.setdefault('commits', []).append(sha)
+                numstat = git(crew['dir'], 'show', '--numstat', '--format=', 'HEAD')[1]
+                with self.lock:
+                    self.trace(crew, 'commit', milestone=m['id'], sha=sha, attempts=m.get('attempts'),
+                               files=[ln.split('\t', 2)[2] for ln in numstat.splitlines() if ln.count('\t') >= 2],
+                               added=sum(int(ln.split('\t')[0]) for ln in numstat.splitlines()
+                                         if ln.count('\t') >= 2 and ln.split('\t')[0].isdigit()),
+                               deleted=sum(int(ln.split('\t')[1]) for ln in numstat.splitlines()
+                                           if ln.count('\t') >= 2 and ln.split('\t')[1].isdigit()))
             if crew.get('git') and (code == 0 or 'nothing to commit' in (out + err)):
                 return self.after_commit(crew, m, sha)
             if code == 0:
@@ -2776,6 +2847,8 @@ class Crews:
     def complete(self, crew, m, sha, note=''):
         """The milestone counts as done: report it and move on to the replan (or the end)."""
         m.update(status='done', commit=sha or m.get('commit'), done_at=now_ms(), done_note=note)
+        self.trace(crew, 'milestone', milestone=m['id'], title=m['title'], status='done', commit=m.get('commit'),
+                   attempts=m.get('attempts'), usage=m.get('usage'), findings=m.get('findings'), note=m.get('done_note'))
         self.say(crew, 'kovan', '“%s” is done%s%s.' % (m['title'], ' — committed %s' % m['commit'] if m['commit'] else '', note),
                  kind='milestone', milestone=m['id'], save=False)
         self.finance_report(crew, m)

@@ -325,6 +325,24 @@ the webhook URL never appear in kovan's log.
 **Keyboard:** `Enter` send · `Shift+Enter` new line · `/` slash commands · `Esc` stop · `⌘K` / `Ctrl+K`
 palette · `Ctrl+1…9` jump to a session.
 
+### Crew trace
+
+Every crew keeps an append-only trace at `~/.local/state/kovan/traces/<crew id>.jsonl` (mode 0600, never sent
+anywhere), so what a crew did can be studied later: the boardroom keeps the last few hundred lines for people, the
+trace keeps everything in a stable shape. Switch it off per crew with the `trace` setting. Each line is one JSON
+object with `v` (schema version, now 1), `ts` (ms), `crew` and `kind`:
+
+| `kind` | What it records |
+| --- | --- |
+| `state` | a change of phase, step, milestone, pause or reason |
+| `turn` | a finished role turn (and each scout run): role, step, milestone, attempt, session, model, effort, tokens (`usage`, per-model `meta`), the JSON decision it returned (`reply`) |
+| `scan` | the security scans before a gate: command, exit code, seconds, tree, output |
+| `advisor` | the advisor's plan review or blocker answer: decision, text, tokens |
+| `commit` / `milestone` | a commit (files, lines added and deleted) and a finished milestone (attempts, usage, findings) |
+| `usage` | a new usage reading (5-hour and 7-day percent with their reset times) |
+| `action` | what you did: approve, retry, skip, pause, a note, a settings change |
+| `board` | every boardroom line, in full |
+
 ## How it works
 
 ```mermaid

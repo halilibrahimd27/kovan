@@ -1282,6 +1282,7 @@ class ManagedSession:
         self.launch_model, self.launch_effort, self.extra_args = model, effort, list(extra_args or [])
         self.last_result, self.last_result_at = '', None   # final text of the last finished turn (crews read it)
         self.last_usage = None                  # tokens of the last finished turn (crews add them up)
+        self.last_meta = None                   # per-model tokens and turn count of the last finished turn (crew trace)
         self.status = 'starting'
         self.permissions = collections.OrderedDict()
         self.streaming = ''
@@ -1521,6 +1522,8 @@ class ManagedSession:
                                'cache_write': u.get('cache_creation_input_tokens') or 0, 'ms': d.get('duration_ms') or 0,
                                'context': sum(last.get(k) or 0 for k in ('input_tokens', 'cache_read_input_tokens',
                                                                        'cache_creation_input_tokens')) or None}
+            self.last_meta = {'model_usage': d.get('modelUsage'), 'num_turns': d.get('num_turns'),
+                              'is_error': d.get('is_error')}
             self.streaming, self.tool, self.thinking = '', None, False
             if self.permissions:
                 self.permissions.clear()
