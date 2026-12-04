@@ -37,7 +37,7 @@ def git(cwd, *args, timeout=120):
     return r.returncode, r.stdout, r.stderr
 
 
-def prepare(case, root):
+def prepare(case, root, note=True):
     """A worktree at the case's change, staged as a crew stages it before a gate: (worktree, tree, diff)."""
     wt = os.path.join(root, 'wt')
     if git(case['repo'], 'worktree', 'add', '-q', '--detach', wt, case.get('head') or case['base'], timeout=1800)[0]:
@@ -50,8 +50,8 @@ def prepare(case, root):
             raise server.KovanError('the patch does not apply: %s' % err.strip()[:300])
     crew.stage(wt)
     tree = git(wt, 'write-tree')[1].strip()
-    diff, note = crew.cut_diff(wt, git(wt, 'diff', '--cached')[1])
-    return wt, tree, diff, note
+    diff, cut_note = crew.cut_diff(wt, git(wt, 'diff', '--cached')[1])
+    return wt, tree, diff, cut_note if note else ''
 
 
 def scan(command, wt, timeout=1800, cache=None, tree=None):
@@ -128,13 +128,13 @@ def review(args, prompt, wt, c):
 def run_case(args, case, out_dir):
     root = tempfile.mkdtemp(prefix='kovan-replay-')
     try:
-        wt, tree, diff, note = prepare(case, root)
+        wt, tree, diff, note = prepare(case, root, not args.no_cut_note)
         scanned = scan(args.scan, wt, args.scan_timeout, args.scan_cache, tree) if args.scan else None
         prompt, c, role = task(args, case, diff, scanned, note)
         record = {k: v for k, v in case.items() if k not in ('repo',)}
         record.update(case=case['id'], tree=tree, diff_chars=len(diff), prompt_chars=len(prompt), diff_cut=bool(note),
                       config={'model': args.model, 'effort': args.effort, 'scan': bool(args.scan), 'role': args.role,
-                              'lang': c['options']['lang']},
+                              'lang': c['options']['lang'], 'cut_note': not args.no_cut_note},
                       scan_code=scanned['code'] if scanned else None, scan_seconds=scanned['seconds'] if scanned else None)
         if args.dry:
             with open(os.path.join(out_dir, '%s.prompt.txt' % case['id']), 'w', encoding='utf-8') as f:
@@ -174,6 +174,8 @@ def main(argv=None):
     p.add_argument('--repeat', type=int, default=1)
     p.add_argument('--timeout', type=int, default=1800)
     p.add_argument('--dry', action='store_true')
+    p.add_argument('--no-cut-note', action='store_true',
+                   help='a cut diff without the list of files it leaves out (kovan before 0.10.1), for comparison')
     args = p.parse_args(argv)
     if crew.ROLE_PRESETS[args.role].get('stage') != 'gate':
         p.error('%s is not a gate role' % args.role)

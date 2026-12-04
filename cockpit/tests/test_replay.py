@@ -89,7 +89,7 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(rows[0]['findings'][0]['severity'], 'high')
         self.assertEqual(rows[0]['cwe'], 'CWE-798')                                 # case fields are kept
         self.assertEqual(rows[0]['config'], {'model': 'opus', 'effort': 'high', 'scan': True, 'role': 'security',
-                                             'lang': 'en'})
+                                             'lang': 'en', 'cut_note': True})
         self.assertEqual((rows[0]['scan_code'], rows[0]['ms'], rows[0]['turns']), (0, 1234, 3))
         with open(self.log) as f:
             calls = [json.loads(line) for line in f]
