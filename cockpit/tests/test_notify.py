@@ -232,6 +232,19 @@ class NotifierTests(CrewTestCase):
         n2 = self.notifier()                                                          # kovan restarted: not again
         self.assertFalse([m for m in n2.look() if 'shift report' in m.title])
 
+    def test_a_blocker_the_advisor_reads_is_not_sent_until_it_comes_to_you(self):
+        n = self.notifier()
+        c = self.new()
+        n.look()
+        c.update(phase='blocked', reason='Developer needs you: x', unblock={'milestone': 'm', 'blocker': 'x'})
+        self.assertFalse([m for m in n.look() if 'blocked' in m.title])               # the advisor will read it
+        c.pop('unblock')
+        self.crews.busy[c['id']] = 'advisor'
+        self.assertFalse([m for m in n.look() if 'blocked' in m.title])               # the advisor is reading it
+        self.crews.busy.pop(c['id'])
+        c['reason'] = 'Developer needs you: x — The advisor leaves the blocker to you: a password'
+        self.assertEqual(len([m for m in n.look() if 'blocked' in m.title]), 1)        # now it is yours
+
     def test_strangers_and_stale_buttons_are_refused(self):
         n = self.notifier()
         c = self.to_plan_review()

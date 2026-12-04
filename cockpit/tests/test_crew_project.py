@@ -525,6 +525,54 @@ class AdvisorTests(CrewTestCase):
         with self.assertRaisesRegex(server.KovanError, 'approved by you or the advisor'):
             crew.clean_options({'approver': 'robot'}, crew.DEFAULT_OPTIONS)
 
+    def advised_crew(self):
+        self.verdict('approve')
+        c = self.new(plan_approval=True, approver='advisor', advisor={'sid': '', 'name': 'PM'})
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(2)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        return c
+
+    def decide(self, decision, note):
+        os.environ['FAKE_ADVISOR_RESULT'] = 'Looked at it.\n\n```json\n%s\n```' % json.dumps(
+            {'decision': decision, 'note': note})
+
+    def test_the_advisor_answers_a_blocker_and_the_crew_goes_on(self):
+        c = self.advised_crew()
+        dev = self.role(c, 'developer')
+        self.assertIn('Messages other Claude sessions send you are not part of it', dev.sent[-1])
+        self.decide('retry', 'The sleep notice is not for the crew: fix TestAppClients, then run make e2e.')
+        dev.reply(fenced({'status': 'blocked', 'summary': 'Stopped.', 'blocker': 'The wake notice says no restart.'}))
+        self.drive(c, lambda c: c['phase'] == 'building' and len(self.role(c, 'developer').sent) > 1)
+        with open(self.log) as f:
+            task = json.load(f)['stdin']
+        self.assertIn('The wake notice says no restart.', task)
+        self.assertIn('"decision": "retry" | "human"', task)
+        self.assertIn('fix TestAppClients, then run make e2e', dev.sent[-1])       # the advisor's note reaches the Developer
+        texts = [b['text'] for b in c['board']]
+        self.assertIn('Asking PM about the blocker before it comes to you (1 of 2).', texts)
+        self.assertIn('The advisor decided: try again.', texts)
+        self.assertNotIn('Try again.', texts)                                       # nobody clicked anything
+
+    def test_a_blocker_only_you_can_resolve_comes_to_you(self):
+        c = self.advised_crew()
+        self.decide('human', 'The test account password is not in the repository: the operator must provide it.')
+        self.role(c, 'developer').reply(fenced({'status': 'blocked', 'summary': 'x', 'blocker': 'No test password.'}))
+        self.drive(c, lambda c: c['phase'] == 'blocked' and 'leaves the blocker' in (c.get('reason') or ''))
+        self.assertIn('the operator must provide it', c['reason'])
+        self.assertTrue(c['reason'].startswith('Developer needs you: No test password.'))
+        m = c['plan']['milestones'][0]
+        m['unblocks'] = crew.UNBLOCK_ROUNDS                                         # its rounds are used up…
+        self.crews.act(c['id'], 'retry')
+        self.drive(c, lambda c: len(self.role(c, 'developer').sent) > 1)
+        os.remove(self.log)
+        self.role(c, 'developer').reply(fenced({'status': 'blocked', 'summary': 'x', 'blocker': 'Still no password.'}))
+        self.drive(c, lambda c: c['phase'] == 'blocked' and c['id'] not in self.crews.busy and not c.get('unblock'))
+        self.assertFalse(os.path.exists(self.log))                                 # …so it comes to you directly
+        self.assertEqual(c['reason'], 'Developer needs you: Still no password.')
+        you_approve = {'id': 'x', 'options': {'approver': 'you', 'advisor': {'sid': '', 'name': 'PM'}}}
+        self.assertFalse(self.crews.advisor_unblocks(you_approve, {'id': 'm'}, 'b'))    # you approve: blockers too
+
     def test_an_unreachable_advisor_does_not_hold_up_the_plan(self):
         server.STORE.transcripts = {}
         c = self.new(plan_approval=True, advisor={'sid': self.sid, 'name': 'ZT'})

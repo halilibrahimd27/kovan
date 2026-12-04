@@ -220,7 +220,11 @@ and most can be changed later under **Settings → Edit** on the crew page:
   untouched. Forking a long conversation costs a lot of usage. You can give the advisor a brief (what to check) and
   files whose contents go into its task. Its answer appears in the boardroom before the approval.
   With *Who approves the plan: the advisor* it decides instead of you: it may send the plan back to the Planner up to
-  three times, then the crew starts by itself (or the plan waits for you when there is no clear verdict).
+  three times, then the crew starts by itself (or the plan waits for you when there is no clear verdict). The
+  advisor answers the crew's blockers too: when a role is stuck, or a milestone fails all its attempts, the advisor
+  reads the blocker first and either lets the crew try again with a note for the Developer or leaves it to you
+  (credentials, a merge into main, spending, a decision the project keeps for its owner). Twice per milestone at
+  most; nothing reaches your notifications while it reads.
 - **Usage.** The crew page shows each role's turns, output tokens, cache reads, context size and time, plus how
   the weekly window moved. Each milestone shows its own share, and finance reports how much of a 5-hour window it
   took (other sessions on the account count too).

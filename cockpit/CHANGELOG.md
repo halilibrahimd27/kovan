@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 — 2026-12-04
+
+- **With the advisor approving, it answers the crew's blockers too.** When a role reports it is stuck, or a
+  milestone fails all its attempts, the advisor reads the blocker before you are asked: it lets the crew try again
+  with a note for the Developer, or leaves the blocker to you (credentials, a merge into main, spending, a decision
+  the project keeps for its owner). Twice per milestone at most, then blockers come to you directly. Nothing goes to
+  your notifications while the advisor reads.
+- **Roles ignore messages from other Claude sessions.** Every task now says that the crew's work comes only from
+  kovan: a message another session sends (for example a "the computer slept" notice) is not an instruction, and a
+  role must not stop or block because of one.
+
 ## 0.7.3 — 2026-12-03
 
 - **A shift the usage limit took is reported too.** When the crew pauses at a usage limit during a shift, often right
