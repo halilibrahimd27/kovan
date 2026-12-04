@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 — 2026-12-04
+
+- **Review coverage.** After every Reviewer and gate turn the boardroom says how much of the change the role
+  actually saw — the files its task showed in full plus those it opened or printed itself, as a share of the changed
+  production and test lines (e.g. *Security auditor saw 92% of the changed production lines (41 of 45 files), 10% of
+  the test lines*). Kept on the milestone and in the trace (`coverage` events). Sessions now keep the tool calls of
+  the current turn for this.
+
 ## 0.10.1 — 2026-12-04
 
 - Gate replay: `--scan-cache DIR` keeps each (command, tree) scan, so other configurations reuse it.

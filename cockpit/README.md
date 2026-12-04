@@ -343,6 +343,15 @@ object with `v` (schema version, now 1), `ts` (ms), `crew` and `kind`:
 | `action` | what you did: approve, retry, skip, pause, a note, a settings change |
 | `board` | every boardroom line, in full |
 
+### Review coverage
+
+After every Reviewer and gate turn kovan says how much of the change the role actually saw: the files its task
+showed in full plus the ones it read itself (opened, or printed with `git diff --cached`, `cat`, `sed`…), as a
+share of the changed production lines and test lines — for example *Security auditor saw 92% of the changed
+production lines (41 of 45 files), 10% of the test lines.* It goes to the boardroom, the milestone and the trace.
+A Grep hit shows a few lines and does not count. On a large milestone this is the number to watch: a gate that
+approves after seeing a fifth of the change has not reviewed it.
+
 ### Replaying a gate
 
 `python3 -m kovan.replay CASES.jsonl --out RESULTS.jsonl` runs a crew's gate (the security auditor by default) on

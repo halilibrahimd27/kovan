@@ -151,6 +151,10 @@ TR_LINES = [
     (r'^Start time — the crew begins\.$', 'Başlama saati geldi — ekip başlıyor.'),
     (r'^Ran `(.+)` \(exit (\d+)\)\.$', r'`\1` çalıştırıldı (çıkış kodu \2).'),
     (r'^Kept the uncommitted work in `(.+)`\.$', r'Commit edilmemiş iş `\1` altında saklandı.'),
+    (r'^(.+) saw (\d+)% of the changed production lines \((\d+) of (\d+) files\)(?:, (\d+)% of the test lines)?\.$',
+     lambda m: 'Kapsama — %s: değişen üretim satırları %%%s (%s/%s dosya)%s.' % (
+         TR_ROLE.get(m.group(1), m.group(1)), m.group(2), m.group(3), m.group(4),
+         ', test satırları %%%s' % m.group(5) if m.group(5) else '')),
     (r'^Settings changed: (.*)\.$', lambda m: 'Ayarlar değişti: %s.' % ', '.join(OPTION_TR.get(k, k) for k in m.group(1).split(', '))),
     (r'^Asking (.+) to review the plan before you approve it\.$', r'Planı onaylamadan önce \1 gözden geçiriyor.'),
     (r'^The advisor could not review the plan: ', 'Danışman planı gözden geçiremedi: '),
@@ -1298,6 +1302,65 @@ def cut_diff(directory, raw):
     return shown, note
 
 
+def staged_lines(directory):
+    """{path: changed lines} of the staged change."""
+    out = {}
+    for ln in git(directory, 'diff', '--cached', '--numstat')[1].splitlines():
+        parts = ln.split('\t', 2)
+        if len(parts) == 3:
+            out[parts[2]] = (int(parts[0]) if parts[0].isdigit() else 0) + (int(parts[1]) if parts[1].isdigit() else 0)
+    return out
+
+
+def shown_whole(shown, cut):
+    """The files a role's task shows in full: every file of an uncut diff; of a cut one, the files of its head part
+    except the last (cut off)."""
+    headers = re.findall(r'^diff --git a/(\S+) b/', shown.split('\n\n… (', 1)[0], re.M)
+    return set(headers[:-1] if cut else headers)
+
+
+def files_read(tools, changed, root):
+    """The changed files a role looked at in full during its turn: the ones it opened (Read), the staged diff it
+    printed (`git diff --cached`, whole or by path), files a shell command printed (cat, sed, head, nl, git show).
+    A Grep hit shows a few lines only and does not count."""
+    seen = set()
+    root = root.rstrip('/') + '/'
+    for t in tools:
+        inp = t.get('input') or {}
+        if t.get('name') == 'Read' and inp.get('file_path'):
+            rel = inp['file_path'].replace(root, '', 1)
+            if rel in changed:
+                seen.add(rel)
+        elif t.get('name') == 'Bash' and inp.get('command'):
+            cmd = inp['command'].replace(root, '')
+            for part in re.split(r'&&|;|\|\|', cmd):
+                part = part.strip()
+                m = re.search(r'git diff (?:[^|]*?)--cached(.*)', part)
+                if m and not re.search(r'--(stat|name-only|name-status|numstat|shortstat|check)\b', part):
+                    rest = m.group(1).split('|')[0]
+                    if ' -- ' in ' ' + rest:
+                        paths = [p.strip('\'"') for p in rest.split('--', 1)[1].split() if not p.startswith(':')]
+                        seen |= {f for f in changed for p in paths if p and (f == p or f.startswith(p.rstrip('/') + '/'))}
+                    else:
+                        seen |= set(changed)
+                elif re.match(r'(cat|sed|head|tail|nl|less|bat|git show)\b', part):
+                    words = set(re.findall(r'[\w./@+-]+', part))
+                    seen |= {f for f in changed if f in words or ':' + f in part}
+    return seen
+
+
+def coverage(changed, seen):
+    """Share of the changed lines seen, production and tests apart: {'prod': %, 'test': %, 'unseen': [...]}."""
+    out = {}
+    for kind, files in (('prod', {f: n for f, n in changed.items() if not TEST_PATH.search(f)}),
+                        ('test', {f: n for f, n in changed.items() if TEST_PATH.search(f)})):
+        total = sum(files.values())
+        out[kind] = round(100.0 * sum(n for f, n in files.items() if f in seen) / total) if total else None
+        out[kind + '_files'] = (len([f for f in files if f in seen]), len(files))
+    out['unseen'] = sorted((f for f in changed if f not in seen and not TEST_PATH.search(f)), key=lambda f: -changed[f])[:50]
+    return out
+
+
 def check_env():
     """The check command runs like a plain shell: no Claude Code or kovan variables."""
     return {k: v for k, v in server.session_env().items() if not k.startswith(('CLAUDE', 'MCP_'))}
@@ -2160,6 +2223,8 @@ class Crews:
             self.account(crew, wait['role'], s)
             data = extract_json(s.last_result)
             self.traced(self.trace_reply, crew, wait, s, data)
+            if wait['step'] in ('review', 'gate'):
+                self.traced(self.measure_coverage, crew, wait, s)
             if data is None and len(s.last_result or '') < 400 and LIMIT_HIT.search(s.last_result or ''):
                 return self.pause_at_limit(crew, wait, s.last_result)
             if data is None:
@@ -2175,6 +2240,26 @@ class Crews:
         if time.time() - wait['sent_at'] > REPLY_TIMEOUT:
             raise server.KovanError('%s has been working for over %d hours' % (role_title(crew, wait['role']),
                                                                                 REPLY_TIMEOUT // 3600))
+
+    def measure_coverage(self, crew, wait, s):
+        """What the Reviewer or a gate actually saw of the change: the files its task showed in full plus the ones it
+        read itself, as a share of the changed production and test lines — on the board and in the trace."""
+        plan = (crew.get('plan') or {}).get('milestones') or []
+        m = plan[crew['current']] if 0 <= crew.get('current', 0) < len(plan) else None
+        view = (m or {}).get('view')
+        if not view or not view.get('changed'):
+            return
+        role = wait['role']
+        seen = set(view['whole']) | files_read(getattr(s, 'turn_tools', None) or [], view['changed'], crew['dir'])
+        cov = coverage(view['changed'], seen)
+        m.setdefault('coverage', {})[role] = dict(cov, unseen=cov['unseen'][:20])
+        self.trace(crew, 'coverage', role=role, milestone=m['id'], tree=view.get('tree'), shown=len(view['whole']),
+                   read=len(seen) - len(view['whole']), **cov)
+        if cov['prod'] is not None:
+            self.say(crew, 'kovan', '%s saw %d%% of the changed production lines (%d of %d files)%s.' % (
+                role_title(crew, role), cov['prod'], cov['prod_files'][0], cov['prod_files'][1],
+                ', %d%% of the test lines' % cov['test'] if cov['test'] is not None else ''),
+                kind='status', milestone=m['id'], save=False)
 
     def trace_reply(self, crew, wait, s, data):
         plan = (crew.get('plan') or {}).get('milestones') or []
@@ -2732,6 +2817,11 @@ class Crews:
         tree = git(crew['dir'], 'write-tree')[1].strip() or None
         stat = git(crew['dir'], 'diff', '--cached', '--stat')[1]
         diff, note = cut_diff(crew['dir'], git(crew['dir'], 'diff', '--cached', timeout=120)[1])
+        plan = (crew.get('plan') or {}).get('milestones') or []
+        if 0 <= crew.get('current', 0) < len(plan):
+            changed = staged_lines(crew['dir'])
+            plan[crew['current']]['view'] = {'tree': tree, 'whole': sorted(shown_whole(diff, bool(note)))[:2000],
+                                             'changed': dict(list(changed.items())[:2000])}
         return held, tree, stat, diff, note
 
     def changed_after_review(self, crew, m):

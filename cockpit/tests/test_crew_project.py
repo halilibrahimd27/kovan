@@ -288,6 +288,25 @@ class ProjectCrewTests(CrewTestCase):
         self.assertEqual(server.MANAGER.launches[-1]['model'], 'sonnet')
 
 
+class CoverageTests(unittest.TestCase):
+    def test_what_a_role_read(self):
+        changed = {'src/a.py': 10, 'src/b.py': 5, 'docs/x.md': 1, 'tests/test_a.py': 20}
+        tools = [{'name': 'Read', 'input': {'file_path': '/w/src/a.py'}},
+                 {'name': 'Bash', 'input': {'command': 'git diff --cached --stat && git diff --cached -- docs'}},
+                 {'name': 'Bash', 'input': {'command': 'cd /w && sed -n 1,40p src/b.py | head'}},
+                 {'name': 'Grep', 'input': {'pattern': 'x', 'path': 'tests'}}]
+        self.assertEqual(crew.files_read(tools, changed, '/w'), {'src/a.py', 'docs/x.md', 'src/b.py'})
+        whole = [{'name': 'Bash', 'input': {'command': 'git diff --cached | less'}}]
+        self.assertEqual(crew.files_read(whole, changed, '/w'), set(changed))      # the whole staged diff
+        stat = [{'name': 'Bash', 'input': {'command': 'git diff --cached --name-only'}}]
+        self.assertEqual(crew.files_read(stat, changed, '/w'), set())
+        cov = crew.coverage(changed, {'src/a.py', 'tests/test_a.py'})
+        self.assertEqual((cov['prod'], cov['test'], cov['prod_files'], cov['unseen']), (62, 100, (1, 3), ['src/b.py', 'docs/x.md']))
+        self.assertEqual(crew.shown_whole('diff --git a/a b/a\n+1\ndiff --git a/b b/b\n+2\n', False), {'a', 'b'})
+        self.assertEqual(crew.shown_whole('diff --git a/a b/a\n+1\ndiff --git a/b b/b\n+2\n\n… (9 characters omitted) …\n\nz', True),
+                         {'a'})
+
+
 class BranchAndPushTests(CrewTestCase):
     def setUp(self):
         super().setUp()
@@ -325,6 +344,31 @@ class BranchAndPushTests(CrewTestCase):
                 '&merge_request%5Btarget_branch%5D=main')
         self.assertEqual(c['git']['request_url'], link)
         self.assertIn('Pushed feature/m1-sso. Open the merge request when you are ready: ' + link,
+                      [b['text'] for b in c['board']])
+
+    def test_the_board_says_how_much_of_the_change_the_reviewer_saw(self):
+        c = self.new(branch='feature/cov')
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(1)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        os.makedirs(os.path.join(self.work, 'src'))
+        os.makedirs(os.path.join(self.work, 'tests'))
+        for name, n in (('src/a.py', 3), ('src/b.py', 1), ('tests/test_a.py', 4)):
+            with open(os.path.join(self.work, name), 'w') as f:
+                f.write(''.join('x%d = %d\n' % (i, i) for i in range(n)))
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'a'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        reviewer = self.role(c, 'reviewer')
+        m = c['plan']['milestones'][0]
+        self.assertEqual(m['view']['changed'], {'src/a.py': 3, 'src/b.py': 1, 'tests/test_a.py': 4})
+        m['view']['whole'] = ['src/b.py']                                         # as if the task were cut after b.py
+        reviewer.turn_tools = [{'name': 'Read', 'input': {'file_path': os.path.join(self.work, 'src/a.py')}},
+                               {'name': 'Grep', 'input': {'pattern': 'x', 'path': 'tests'}}]
+        reviewer.reply(fenced({'verdict': 'approve', 'summary': 'ok', 'commit_message': 'feat: a'}))
+        self.drive(c, lambda c: 'reviewer' in (c['plan']['milestones'][0].get('coverage') or {}))
+        cov = m['coverage']['reviewer']
+        self.assertEqual((cov['prod'], cov['test'], cov['prod_files']), (100, 0, (2, 2)))
+        self.assertIn('Reviewer saw 100% of the changed production lines (2 of 2 files), 0% of the test lines.',
                       [b['text'] for b in c['board']])
 
     def test_a_scheduled_crew_branches_when_it_starts(self):
