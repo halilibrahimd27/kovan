@@ -343,6 +343,16 @@ object with `v` (schema version, now 1), `ts` (ms), `crew` and `kind`:
 | `action` | what you did: approve, retry, skip, pause, a note, a settings change |
 | `board` | every boardroom line, in full |
 
+### Replaying a gate
+
+`python3 -m kovan.replay CASES.jsonl --out RESULTS.jsonl` runs a crew's gate (the security auditor by default) on
+prepared changes, for experiments: for each case (`repo` + `base` + `head`, or a `patch` onto `base`) it builds the
+task the gate gets in a crew (charter, milestone, the staged and masked diff, optionally your `--scan` command's
+output, the block rules) and runs one reviewer turn in a fresh read-only session in a throwaway worktree, then
+records the verdict, the findings, whether it would block, and the tokens. `--model`, `--effort`, `--lang` and
+`--repeat N` set the configuration; `--dry` only writes the tasks. The repository is never touched. Unlike a crew's
+gate role, the replayed reviewer has only Read, Grep and Glob.
+
 ## How it works
 
 ```mermaid

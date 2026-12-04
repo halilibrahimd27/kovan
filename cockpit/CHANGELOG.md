@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 — 2026-12-04
+
+- **Gate replay** (`python3 -m kovan.replay`): runs a crew gate on prepared changes for experiments — the same
+  task a crew builds (charter, staged and masked diff, optional scan output, block rules), one reviewer turn in a
+  fresh read-only session in a throwaway worktree; records verdict, findings, blocking and tokens per case and
+  repetition. `--dry` writes the tasks without calling Claude.
+
 ## 0.9.0 — 2026-12-04
 
 - **Crew trace.** Every crew appends what it does to `~/.local/state/kovan/traces/<crew>.jsonl`, one JSON object
