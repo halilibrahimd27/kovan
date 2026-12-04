@@ -20,6 +20,7 @@ Differences from a crew (state them in a study): the gate session here has only 
 role runs with the crew's permission policy and may use other tools); it is always a fresh session.
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -53,7 +54,16 @@ def prepare(case, root):
     return wt, tree, diff, note
 
 
-def scan(command, wt, timeout=1800):
+def scan(command, wt, timeout=1800, cache=None, tree=None):
+    """The scan command in the worktree, as a crew runs it; with a cache directory, once per (command, tree)."""
+    path = None
+    if cache and tree:
+        path = os.path.join(cache, hashlib.sha256(('%s\0%s' % (command, tree)).encode()).hexdigest() + '.json')
+        try:
+            with open(path, encoding='utf-8') as f:
+                return dict(json.load(f), cached=True)
+        except (OSError, ValueError):
+            pass
     started = time.time()
     try:
         r = subprocess.run(command, shell=True, cwd=wt, capture_output=True, text=True, timeout=timeout,  # noqa: S602
@@ -64,7 +74,12 @@ def scan(command, wt, timeout=1800):
     except OSError as e:
         code, output = 127, 'could not run: %s' % e
     output, _ = server.mask_secrets(server.head_tail(output.strip() or '(no output)', crew.SCAN_OUTPUT - 2000, 2000))
-    return {'code': code, 'output': output, 'seconds': round(time.time() - started)}
+    result = {'code': code, 'output': output, 'seconds': round(time.time() - started)}
+    if path and code != 124:
+        os.makedirs(cache, exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(result, f)
+    return result
 
 
 def fake_crew(args, case):
@@ -114,7 +129,7 @@ def run_case(args, case, out_dir):
     root = tempfile.mkdtemp(prefix='kovan-replay-')
     try:
         wt, tree, diff, note = prepare(case, root)
-        scanned = scan(args.scan, wt, args.scan_timeout) if args.scan else None
+        scanned = scan(args.scan, wt, args.scan_timeout, args.scan_cache, tree) if args.scan else None
         prompt, c, role = task(args, case, diff, scanned, note)
         record = {k: v for k, v in case.items() if k not in ('repo',)}
         record.update(case=case['id'], tree=tree, diff_chars=len(diff), prompt_chars=len(prompt), diff_cut=bool(note),
@@ -153,6 +168,7 @@ def main(argv=None):
     p.add_argument('--effort')
     p.add_argument('--scan', help='the scan command, run in the worktree as a crew runs it')
     p.add_argument('--scan-timeout', type=int, default=1800)
+    p.add_argument('--scan-cache', help='a directory that keeps each (command, tree) scan, so other runs reuse it')
     p.add_argument('--lang', default='en', choices=('en', 'tr'))
     p.add_argument('--role', default='security', choices=sorted(crew.ROLE_PRESETS))
     p.add_argument('--repeat', type=int, default=1)

@@ -2,6 +2,8 @@
 
 ## 0.10.1 — 2026-12-04
 
+- Gate replay: `--scan-cache DIR` keeps each (command, tree) scan, so other configurations reuse it.
+
 - **A cut diff says what it leaves out.** The Reviewer and the gates read a long staged diff as its head and tail
   (30k + 6k characters). On a large milestone that was a small part of the change — in one measured crew, 5–25% of
   the changed lines — and nothing told the role. Now, when the diff is cut, the task lists every changed file not

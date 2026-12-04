@@ -105,6 +105,16 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(sh(self.repo, 'git', 'status', '--porcelain'), self.status)
         self.assertEqual(sh(self.repo, 'git', 'worktree', 'list').count('\n'), 1)
 
+    def test_the_scan_cache_runs_each_scan_once(self):
+        counter = os.path.join(self.tmp, 'scans.txt')
+        scan = 'echo run >> %s; echo scanned' % counter
+        cache = os.path.join(self.tmp, 'cache')
+        for name in ('a', 'b'):
+            replay.main([self.cases, '--out', os.path.join(self.tmp, name + '.jsonl'), '--scan', scan, '--scan-cache', cache])
+        with open(counter) as f:
+            self.assertEqual(len(f.read().split()), 2)                              # two cases, scanned once each
+        self.assertEqual([r['scan_code'] for r in self.results(os.path.join(self.tmp, 'b.jsonl'))], [0, 0])
+
     def test_a_dry_run_writes_the_tasks_and_calls_nobody(self):
         out = os.path.join(self.tmp, 'dry', 'results.jsonl')
         replay.main([self.cases, '--out', out, '--dry', '--lang', 'tr'])
