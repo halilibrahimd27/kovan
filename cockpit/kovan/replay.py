@@ -39,7 +39,7 @@ def git(cwd, *args, timeout=120):
 def prepare(case, root):
     """A worktree at the case's change, staged as a crew stages it before a gate: (worktree, tree, diff)."""
     wt = os.path.join(root, 'wt')
-    if git(case['repo'], 'worktree', 'add', '-q', '--detach', wt, case.get('head') or case['base'])[0]:
+    if git(case['repo'], 'worktree', 'add', '-q', '--detach', wt, case.get('head') or case['base'], timeout=1800)[0]:
         raise server.KovanError('could not make a worktree at %s' % (case.get('head') or case['base']))
     if case.get('head'):
         git(wt, 'reset', '-q', '--mixed', case['base'])
@@ -49,9 +49,8 @@ def prepare(case, root):
             raise server.KovanError('the patch does not apply: %s' % err.strip()[:300])
     crew.stage(wt)
     tree = git(wt, 'write-tree')[1].strip()
-    diff = git(wt, 'diff', '--cached')[1]
-    diff, _ = server.mask_secrets(server.head_tail(diff, 30000, 6000))
-    return wt, tree, diff
+    diff, note = crew.cut_diff(wt, git(wt, 'diff', '--cached')[1])
+    return wt, tree, diff, note
 
 
 def scan(command, wt, timeout=1800):
@@ -77,11 +76,11 @@ def fake_crew(args, case):
     return {'id': 'replay', 'name': 'replay', 'dir': '', 'team': [role], 'options': options, 'template': 'feature'}, role
 
 
-def task(args, case, diff, scan_result):
+def task(args, case, diff, scan_result, note=''):
     c, role = fake_crew(args, case)
     m = {'title': case.get('title') or 'Change %s' % case['id'], 'goal': case.get('goal') or '',
          'dev_summary': case.get('dev_summary') or ''}
-    text = crew.Crews.gate_task(None, c, m, role, diff or '(empty diff)', scan_result)
+    text = crew.Crews.gate_task(None, c, m, role, diff or '(empty diff)', scan_result, note)
     text += crew.LANGUAGE_NOTE.get(c['options']['lang'], '') + crew.CONTRACT
     return crew.charter(c, args.role) + '\n\n---\n\n' + text, c, role
 
@@ -114,11 +113,11 @@ def review(args, prompt, wt, c):
 def run_case(args, case, out_dir):
     root = tempfile.mkdtemp(prefix='kovan-replay-')
     try:
-        wt, tree, diff = prepare(case, root)
+        wt, tree, diff, note = prepare(case, root)
         scanned = scan(args.scan, wt, args.scan_timeout) if args.scan else None
-        prompt, c, role = task(args, case, diff, scanned)
+        prompt, c, role = task(args, case, diff, scanned, note)
         record = {k: v for k, v in case.items() if k not in ('repo',)}
-        record.update(case=case['id'], tree=tree, diff_chars=len(diff), prompt_chars=len(prompt),
+        record.update(case=case['id'], tree=tree, diff_chars=len(diff), prompt_chars=len(prompt), diff_cut=bool(note),
                       config={'model': args.model, 'effort': args.effort, 'scan': bool(args.scan), 'role': args.role,
                               'lang': c['options']['lang']},
                       scan_code=scanned['code'] if scanned else None, scan_seconds=scanned['seconds'] if scanned else None)

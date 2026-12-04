@@ -254,3 +254,26 @@ class SnapshotTests(CiTestCase):
         self.assertEqual(len(kept), ci.WIP_KEEP)
         self.assertIn('refs/kovan/wip/c1/20990106-000000', kept)                    # the newest stay
         self.assertIsNone(ci.snapshot(self.tmp, 'c1'))                              # not a repository
+
+
+class CutDiffTests(CiTestCase):
+    def test_a_long_diff_says_which_files_it_leaves_out(self):
+        for i in range(12):
+            with open(os.path.join(self.work, 'mod%02d.py' % i), 'w') as f:
+                f.write(''.join('value_%d_%d = %d\n' % (i, j, j) for j in range(250)))
+        os.makedirs(os.path.join(self.work, 'tests'))
+        with open(os.path.join(self.work, 'tests', 'test_mod.py'), 'w') as f:
+            f.write('def test_x():\n    assert True\n')
+        sh(self.work, 'git', 'add', '-A')
+        raw = sh(self.work, 'git', 'diff', '--cached')
+        self.assertGreater(len(raw), crew.DIFF_HEAD + crew.DIFF_TAIL)
+        shown, note = crew.cut_diff(self.work, raw)
+        self.assertIn('characters omitted', shown)
+        self.assertIn('The diff above is cut: only', note)
+        self.assertIn('git diff --cached -- <path>', note)
+        self.assertIn('tests/test_mod.py (+2/−0) — test', note)
+        self.assertIn('— partly shown', note)
+        self.assertNotIn('mod00.py', note)                                          # shown in full
+        self.assertIn('mod11.py', note)
+        small = sh(self.work, 'git', 'diff', '--cached', '--', 'tests')
+        self.assertEqual(crew.cut_diff(self.work, small), (small, ''))

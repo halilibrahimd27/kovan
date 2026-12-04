@@ -1264,6 +1264,40 @@ def stage(directory):
     return held
 
 
+DIFF_HEAD, DIFF_TAIL = 30000, 6000     # how much of a long staged diff a role reads in its task (head and tail)
+TEST_PATH = re.compile(r'(^|/)(tests?|__tests__|testdata|e2e|spec|src/test)(/|$)|_test\.(go|py)$|(^|/)test_[^/]*\.py$|'
+                       r'\.(test|spec)\.[jt]sx?$|Tests?\.java$', re.I)
+
+
+def cut_diff(directory, raw):
+    """The staged diff a role reads — head and tail of a long one, secrets masked — and, when it was cut, a note that
+    lists every changed file the shown part leaves out: a role that reads only the task would otherwise review a small
+    part of a large milestone without knowing it."""
+    shown, _ = server.mask_secrets(server.head_tail(raw, DIFF_HEAD, DIFF_TAIL))
+    if len(raw) <= DIFF_HEAD + DIFF_TAIL:
+        return shown, ''
+    head_part = shown.split('\n\n… (', 1)[0]
+    headers = re.findall(r'^diff --git a/(\S+) b/', head_part, re.M)
+    whole = set(headers[:-1])                                 # the last file of the head part is cut off
+    rows = []
+    for ln in git(directory, 'diff', '--cached', '--numstat')[1].splitlines():
+        parts = ln.split('\t', 2)
+        if len(parts) == 3 and parts[2] not in whole:
+            rows.append(parts)
+    if not rows:
+        return shown, ''
+    total = len(git(directory, 'diff', '--cached', '--name-only')[1].split())
+    listing = '\n'.join('- %s (+%s/−%s)%s%s' % (path, a, d, ' — partly shown' if headers and path == headers[-1] else '',
+                                               ' — test' if TEST_PATH.search(path) else '')
+                        for a, d, path in rows[:200])
+    more = '\n- … and %d more' % (len(rows) - 200) if len(rows) > 200 else ''
+    note = ('The diff above is cut: only %d of the %d changed files are shown in full. Before your verdict, read the '
+            'staged diff of every file below that is not a test (`git diff --cached -- <path>`), and name in your summary '
+            'any file you did not read. Not shown in full (+added/−deleted lines):\n%s%s' % (
+                len(whole), total, listing, more))
+    return shown, note
+
+
 def check_env():
     """The check command runs like a plain shell: no Claude Code or kovan variables."""
     return {k: v for k, v in server.session_env().items() if not k.startswith(('CLAUDE', 'MCP_'))}
@@ -2250,24 +2284,25 @@ class Crews:
                     m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']), m.get('dev_summary', ''),
                     crew['options']['check'] or crew['plan'].get('check_command') or '(none)', self.commands_note(crew)))
 
-    def gate_task(self, crew, m, role, diff, scan=None):
+    def gate_task(self, crew, m, role, diff, scan=None, note=''):
         scans = ('\n\n%s\n```\n%s\n```' % (SCAN_NOTE % (crew['options'].get('scan_command'), scan['code']), scan['output'])
                  if scan else '')
         return ('Milestone: %s\n%s\n\nThe Developer says:\n%s\n\nThe check passed and the Reviewer approved it. The staged '
                 'diff that is about to be committed:\n```diff\n%s\n```' % (m['title'], m['goal'], m.get('dev_summary', ''), diff)
-                + scans + '\n\n%s\n\nJSON shape: {"verdict": "approve" | '
+                + ('\n\n' + note if note else '') + scans + '\n\n%s\n\nJSON shape: {"verdict": "approve" | '
                 '"changes", "summary": str, "findings": [{"severity": "critical" | "high" | "medium" | "low", "file": str, '
                 '"line": int, "note": "what is wrong and how it can go wrong", "fix": "how to fix it"}]} — an empty '
                 'findings list when there is nothing to report.' % block_text(role['block_on']))
 
-    def review_task(self, crew, m, diff, check, dev_summary):
+    def review_task(self, crew, m, diff, check, dev_summary, note=''):
         return ('Milestone: %s\n%s\nAcceptance criteria:\n%s\n\nThe Developer says:\n%s\n\nCheck command result:\n%s\n\n'
-                'The staged diff for this milestone:\n```diff\n%s\n```\n\nReview it. JSON shape: {"verdict": "approve" | '
+                'The staged diff for this milestone:\n```diff\n%s\n```%s\n\nReview it. JSON shape: {"verdict": "approve" | '
                 '"changes", "summary": str, "issues": [{"severity": "high" | "medium" | "low", "file": str, "note": str}], '
                 '"commit_message": "conventional commit subject in English, imperative mood, at most 72 characters '
                 'including the type, e.g. feat(parser): add table support", "commit_body": "2-5 short lines in English: '
                 'what changed and why"}' % (
-                    m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']), dev_summary, check, diff))
+                    m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']), dev_summary, check, diff,
+                    ('\n\n' + note) if note else ''))
 
     def replan_task(self, crew, m, outcome):
         remaining = [x for x in crew['plan']['milestones'] if x['status'] == 'pending']
@@ -2674,7 +2709,7 @@ class Crews:
                          to='reviewer', milestone=m['id'])
 
     def do_review(self, crew, m):
-        held, tree, stat, diff = self.staged(crew)
+        held, tree, stat, diff, note = self.staged(crew)
         check = m.get('check')
         check_text = 'not configured' if not check else ('passed' if check['code'] == 0 else 'failed:\n' + check['output'][-1500:])
         with self.lock:
@@ -2685,20 +2720,19 @@ class Crews:
                 self.say(crew, 'kovan', 'Kept out of the commit (they look like secrets): %s' % ', '.join(held[:10]),
                          kind='status', milestone=m['id'], save=False)
             self.ask(crew, 'reviewer', 'review', self.review_task(crew, m, diff or '(empty diff)', check_text,
-                                                                   m.get('dev_summary', '')))
+                                                                   m.get('dev_summary', ''), note))
             if not crew.get('wait'):
                 crew['step'] = 'review'    # role busy: try again on the next tick
 
     def staged(self, crew):
-        """Stage the workspace: (held-back secret paths, tree id, diffstat, masked diff)."""
+        """Stage the workspace: (held-back secret paths, tree id, diffstat, masked diff, note when the diff was cut)."""
         if not is_git_repo(crew['dir']):
-            return [], None, '', '(not a git repository — review the workspace files directly)'
+            return [], None, '', '(not a git repository — review the workspace files directly)', ''
         held = stage(crew['dir'])
         tree = git(crew['dir'], 'write-tree')[1].strip() or None
         stat = git(crew['dir'], 'diff', '--cached', '--stat')[1]
-        diff = git(crew['dir'], 'diff', '--cached', timeout=120)[1]
-        diff, _ = server.mask_secrets(server.head_tail(diff, 30000, 6000))
-        return held, tree, stat, diff
+        diff, note = cut_diff(crew['dir'], git(crew['dir'], 'diff', '--cached', timeout=120)[1])
+        return held, tree, stat, diff, note
 
     def changed_after_review(self, crew, m):
         """Someone edited files after the Reviewer read the diff: unreviewed work must not reach a commit."""
@@ -2714,7 +2748,7 @@ class Crews:
 
     def do_gate(self, crew, m):
         key = crew['step'][5:]
-        _, tree, _, diff = self.staged(crew)
+        _, tree, _, diff, note = self.staged(crew)
         with self.lock:
             role = team_role(crew, key)
             if tree and m.get('tree') and tree != m['tree']:
@@ -2723,7 +2757,7 @@ class Crews:
         with self.lock:
             if crew['step'] != 'gate:' + key:
                 return                          # paused, stopped or moved on while the scans ran
-            self.ask(crew, key, 'gate', self.gate_task(crew, m, role, diff or '(empty diff)', scan))
+            self.ask(crew, key, 'gate', self.gate_task(crew, m, role, diff or '(empty diff)', scan, note))
 
     def run_scans(self, crew, m, key, tree):
         """The security scans for this tree (once per tree): a command kovan runs itself, at no token cost."""
