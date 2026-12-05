@@ -258,6 +258,33 @@ def push(directory, git_info, command=''):
     return code == 0, server.clip(err.strip(), 300)
 
 
+REQUEST_URL = re.compile(r'https?://\S+?/(?:-/merge_requests|pull)/\d+')
+
+
+def request_title(crew):
+    """The crew's name and the first line of its goal: one request per goal, so the title says which."""
+    first = (crew.get('goal') or '').strip().split('\n', 1)[0].strip()
+    return server.clip('%s — %s' % (crew['name'], first) if first else crew['name'], 200)
+
+
+def run_request(directory, crew, command):
+    """Open the merge/pull request with your own command (once, when the goal is done): {branch}, {base} and {title}
+    are replaced (quoted); the request body comes on standard input. Returns (url or None, message)."""
+    g = crew['git']
+    cmd = (command.replace('{branch}', shlex.quote(g['branch'])).replace('{base}', shlex.quote(g['base']))
+           .replace('{title}', shlex.quote(request_title(crew))))
+    try:
+        r = subprocess.run(cmd, shell=True, cwd=directory, input=pr_body(crew), capture_output=True, text=True,  # noqa: S602
+                           timeout=300, env=tool_env())
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, 'the request command did not finish (%s)' % type(e).__name__
+    out = (r.stdout or '') + '\n' + (r.stderr or '')
+    urls = REQUEST_URL.findall(out)
+    if r.returncode == 0 and urls:
+        return urls[-1], ''
+    return None, server.clip(server.mask_secrets(out.strip())[0], 300) or 'no request address in its output'
+
+
 def request_link(directory, git_info):
     """A link that opens a new pull/merge request for the crew's branch, filled in (None if the remote is unknown)."""
     url = remote_url(directory)

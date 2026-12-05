@@ -343,6 +343,15 @@ object with `v` (schema version, now 1), `ts` (ms), `crew` and `kind`:
 | `action` | what you did: approve, retry, skip, pause, a note, a settings change |
 | `board` | every boardroom line, in full |
 
+### One goal after another
+
+With *the advisor approves* and **Next goal by the advisor** on, a crew does not stop when its goal is done: the
+advisor reads the project's roadmap (its milestone documents and decision records) and gives the crew its next goal
+and branch, stacked on the last one; the crew goes on in its working hours. When the roadmap is finished, or the next
+step needs you (a decision, credentials, a merge or a release), it says so and waits. With a push command, a
+**request command** opens the merge or pull request for each finished goal (one request per goal, never per
+milestone) — merging stays yours.
+
 ### Review coverage
 
 After every Reviewer and gate turn kovan says how much of the change the role actually saw: the files its task

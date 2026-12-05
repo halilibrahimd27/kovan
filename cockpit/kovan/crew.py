@@ -12,6 +12,7 @@ the role charters, the replanner's continue / amend / split / escalate actions, 
 steering notes and the finance officer — rebuilt on Claude Code sessions instead of CrewAI + the API.
 """
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -42,6 +43,8 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'start_at': 0,           # epoch ms: the crew waits until then
                    'branch': '',            # the crew's branch (default kovan/<name> for pull requests)
                    'push_command': '',      # pushes the branch instead of git push; {branch} is replaced
+                   'request_command': '',   # opens the merge/pull request when the goal is done (with a push command);
+                                            # {branch} {base} {title} replaced, the body on stdin, prints its address
                    'commit_trailer': '',    # appended to every commit message (e.g. a Co-Authored-By line)
                    'allow': [], 'deny': [],  # command patterns roles may / may not run without asking (match_pattern)
                    'web': False,            # every role may search and read the web (otherwise Ideator and Planner)
@@ -57,12 +60,14 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    # security scans and the shift report (see run_scans and shift_report)
                    'scan_command': '',      # kovan runs it before the security gate; its report goes to that role
                    'scan_timeout': 1800,
-                   'report': True}          # with working hours: a report when a shift ends (board + notifications)
+                   'report': True,          # with working hours: a report when a shift ends (board + notifications)
+                   'auto_next': False}      # with the advisor approving: when a goal is done, the advisor picks the next
+                                            # one from the project's own roadmap and the crew goes on
 COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
-                    'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace',
+                    'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
                     'scout', 'scout_model', 'scan_command', 'scan_timeout', 'report'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
@@ -123,7 +128,7 @@ OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar',
              'quota_pause': '5 saatlik sınır', 'hours': 'mesai saatleri', 'allow': 'izinli komutlar', 'deny': 'yasak komutlar',
              'web': 'web erişimi', 'idle_command': 'boşta komutu', 'check': 'denetim komutu', 'check_timeout': 'denetim süresi',
              'max_attempts': 'deneme sayısı', 'milestone_approval': 'kilometre taşı onayı', 'policy': 'izinler',
-             'push_command': 'push komutu', 'commit_trailer': 'commit imzası', 'advisor': 'danışman', 'start_at': 'başlama saati',
+             'push_command': 'push komutu', 'request_command': 'istek komutu', 'auto_next': 'sıradaki hedef', 'trace': 'izleme kaydı', 'commit_trailer': 'commit imzası', 'advisor': 'danışman', 'start_at': 'başlama saati',
              'replan': 'yeniden planlama', 'approver': 'plan onayı', 'context_window': 'bağlam tavanı', 'scout': 'kâşif',
              'scout_model': 'kâşif modeli'}
 
@@ -151,6 +156,12 @@ TR_LINES = [
     (r'^Start time — the crew begins\.$', 'Başlama saati geldi — ekip başlıyor.'),
     (r'^Ran `(.+)` \(exit (\d+)\)\.$', r'`\1` çalıştırıldı (çıkış kodu \2).'),
     (r'^Kept the uncommitted work in `(.+)`\.$', r'Commit edilmemiş iş `\1` altında saklandı.'),
+    (r'^Pushed (\S+), but the request command failed \((.*)\)\. Open the (merge|pull) request: ',
+     lambda m: '%s push edildi ama istek komutu başarısız oldu (%s). %s isteğini aç: ' % (m.group(1), m.group(2),
+                                                                                       'Merge' if m.group(3) == 'merge' else 'Pull')),
+    (r'^The advisor’s next goal could not start: (.*) — give the next goal yourself\.$', r'Danışmanın seçtiği hedef başlatılamadı: \1 — sıradaki hedefi sen ver.'),
+    (r'^The advisor leaves the next goal to you: ', 'Danışman sıradaki hedefi sana bırakıyor: '),
+    (r'^The advisor could not pick the next goal: ', 'Danışman sıradaki hedefi seçemedi: '),
     (r'^(\d+) note\(s\) for a replaced milestone now wait for “(.+)”\.$', r'Değiştirilen taşın \1 notu artık “\2” taşını bekliyor.'),
     (r'^(.+) saw (\d+)% of the changed production lines \((\d+) of (\d+) files\)(?:, (\d+)% of the test lines)?\.$',
      lambda m: 'Kapsama — %s: değişen üretim satırları %%%s (%s/%s dosya)%s.' % (
@@ -849,7 +860,7 @@ def clean_options(options, base):
     opts['weekly_pause'] = max(50, min(opts.get('weekly_pause', 95), 100))
     opts['check_timeout'] = max(30, min(opts['check_timeout'], 7200))
     opts['ci_timeout'] = max(300, min(opts['ci_timeout'], 4 * 3600))
-    for k in ('check', 'ci_command', 'push_command', 'idle_command', 'scan_command'):
+    for k in ('check', 'ci_command', 'push_command', 'idle_command', 'scan_command', 'request_command'):
         opts[k] = str(opts.get(k) or '').strip()[:500]
     opts['scan_timeout'] = max(60, min(int(opts.get('scan_timeout', DEFAULT_OPTIONS['scan_timeout'])), 7200))
     opts['commit_trailer'] = '\n'.join(x.strip() for x in str(opts.get('commit_trailer') or '').strip().splitlines()[:3])[:300]
@@ -971,6 +982,10 @@ def short_subject(text, limit=72):
         return text
     cut = text[:limit + 1].rsplit(' ', 1)[0].rstrip(' ,;:-–')
     return cut if 20 <= len(cut) <= limit else text[:limit].rstrip()
+
+
+def goal_key(crew):
+    return hashlib.sha256((crew.get('goal') or '').encode()).hexdigest()[:12]
 
 
 def advise(advisor, prompt, crew_dir, info=None):
@@ -2090,6 +2105,9 @@ class Crews:
     def step(self, crew):
         self.shift_report(crew)
         phase = crew['phase']
+        if phase == 'done' and self.wants_next(crew):
+            crew['next_asked'] = goal_key(crew)
+            return self.run_background(crew, 'advisor', self.do_next_goal, None)
         if crew.get('unblock'):
             u = crew.pop('unblock')
             m = next((x for x in (crew.get('plan') or {}).get('milestones') or [] if x['id'] == u['milestone']), None)
@@ -2155,7 +2173,7 @@ class Crews:
             crew['name'] = name
             self.say(crew, 'you', 'The crew is now called “%s”.' % name, kind='decision', save=False)
 
-    def next_goal(self, crew, goal, branch=None, name=None):
+    def next_goal(self, crew, goal, branch=None, name=None, by='you'):
         """A finished crew takes its next goal: same crew, roles and boardroom; a new plan and, with git, a new branch.
         What it finished is kept in ``earlier``. The branch is made when the crew starts planning, from the branch the
         repository is on then — merge and update the base first."""
@@ -2179,7 +2197,7 @@ class Crews:
         crew.update(goal=goal, options=opts, git=git_info, git_at_start=bool(git_info), plan=None, current=0, step=None,
                     wait=None, feedback=None, plan_feedback=None, attention=None, reason=None, phase='planning',
                     advised=False, advice_rounds=0)
-        self.say(crew, 'you', goal, kind='goal', save=False)
+        self.say(crew, by, goal, kind='goal', save=False)
         self.say(crew, 'kovan', 'Next goal — the Planner goes first.', save=False)
 
     def prepare_git(self, crew):
@@ -2574,6 +2592,65 @@ class Crews:
             self.say(crew, 'kovan', ('The advisor still asks for changes after %d rounds — the plan waits for you.' % rounds)
                      if verdict == 'changes' else 'The advisor gave no clear verdict — the plan waits for you.', save=False)
             self.ask_approval(crew)
+
+    def wants_next(self, crew):
+        o = crew['options']
+        return bool(o.get('auto_next') and self.advisor_approves(crew) and crew.get('next_asked') != goal_key(crew)
+                    and in_hours(o.get('hours')) and not self.quota_exceeded_quietly(crew))
+
+    def quota_exceeded_quietly(self, crew):
+        lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
+        return any((lim.get(k) or {}).get('percent') is not None and lim[k]['percent'] >= crew['options'].get(opt, 100)
+                   for k, opt in (('seven_day', 'weekly_pause'), ('five_hour', 'quota_pause')))
+
+    def next_goal_task(self, crew):
+        advisor = crew['options'].get('advisor') or {}
+        earlier = [e.get('goal', '')[:300] for e in (crew.get('earlier') or [])[-8:]]
+        plan = (crew.get('plan') or {}).get('milestones') or []
+        branch = (crew.get('git') or {}).get('branch')
+        return ('A kovan crew has finished its goal. You are its advisor: the operator only watches, and you decide what the '
+                'crew does next, from the project\'s own roadmap (its documents: milestones, plans, decision records). '
+                'You may read files; do not change anything.\n\nCrew: %s (workspace %s)\nThe goal it just finished:\n%s\n\n'
+                'Its milestones: %s\nEarlier goals:\n%s\nCurrent branch: %s\n\nPick the next goal: the next unfinished '
+                'step of the roadmap, written so the Planner can turn it into milestones — scope, the binding documents and '
+                'decisions, what is out of scope, and anything the last goal left open that belongs to it. Choose a new '
+                'branch name in the same style as the current one. Say "next": false when the roadmap is finished or the '
+                'next step needs the owner first (a decision only the owner can take, credentials or accounts, a merge or '
+                'release, an outside service).%s\n\nEnd your reply with a JSON object in a ```json block: {"next": true | '
+                'false, "goal": "the next goal", "branch": "new branch name", "reason": "why this, or what the owner must '
+                'do"}%s' % (
+                    crew['name'], server.tilde(crew['dir']), server.clip(crew.get('goal') or '', 3000),
+                    '; '.join('%s (%s)' % (m['title'], m['status']) for m in plan) or '—',
+                    '\n'.join('- ' + g for g in earlier) or '—', branch or '—',
+                    ('\n\nThe project\'s notes for you:\n' + advisor['brief']) if advisor.get('brief') else '',
+                    LANGUAGE_NOTE.get(crew['options'].get('lang'), '')))
+
+    def do_next_goal(self, crew, _):
+        advisor = crew['options']['advisor']
+        info = {}
+        text, sid, err = advise(advisor, self.next_goal_task(crew), crew['dir'], info)
+        with self.lock:
+            data = extract_json(text or '') or {}
+            self.trace(crew, 'advisor', purpose='next_goal', session=sid, error=err or None, text=text,
+                       decision='next' if data.get('next') else 'owner', model=advisor.get('model'), **info)
+            if sid:
+                crew.setdefault('past', []).append({'role': 'advisor', 'sid': sid, 'milestone': None})
+            if crew['phase'] != 'done':
+                return self.save(crew)          # you gave it a goal meanwhile
+            if text:
+                self.say(crew, 'advisor', text, kind='advice', to='planner' if data.get('next') else 'you', save=False)
+            if data.get('next') and str(data.get('goal') or '').strip():
+                try:
+                    self.next_goal(crew, data['goal'], data.get('branch'), None, by='advisor')
+                except server.KovanError as e:
+                    self.say(crew, 'kovan', 'The advisor’s next goal could not start: %s — give the next goal yourself.' % e,
+                             kind='waiting', save=False)
+            elif text:
+                self.say(crew, 'kovan', 'The advisor leaves the next goal to you: %s' % server.clip(
+                    str(data.get('reason') or 'no reason given'), 400), kind='waiting', save=False)
+            else:
+                self.say(crew, 'kovan', 'The advisor could not pick the next goal: %s' % err, kind='waiting', save=False)
+            self.save(crew)
 
     def advisor_unblocks(self, crew, m, blocker):
         """With the advisor approving, a role's blocker goes to the advisor before it comes to you: the advisor lets
@@ -3081,11 +3158,19 @@ class Crews:
         ok, err = ci.push(crew['dir'], g, command)
         said = None
         if command:
-            # The push command only pushes: the request is yours to open (with a link that fills it in).
+            # The push command only pushes. With a request command kovan opens the request too (once, now that the goal
+            # is done); without one the request is yours to open, with a link that fills it in.
             url = ci.request_link(crew['dir'], g)
+            opened, why = ci.run_request(crew['dir'], crew, crew['options']['request_command']) \
+                if ok and crew['options'].get('request_command') else (None, '')
             with self.lock:
-                g.update(pr_done=True, request_url=url if ok else None)
-                if ok and url:
+                g.update(pr_done=True, request_url=url if ok else None, pr_url=opened or g.get('pr_url'))
+                if opened:
+                    self.say(crew, 'kovan', 'Opened a %s request: %s' % (kind, opened), kind='milestone', save=False)
+                elif ok and why:
+                    self.say(crew, 'kovan', 'Pushed %s, but the request command failed (%s). Open the %s request: %s' % (
+                        g['branch'], why, kind, url or 'in GitLab'), kind='status', save=False)
+                elif ok and url:
                     self.say(crew, 'kovan', 'Pushed %s. Open the %s request when you are ready: %s' % (g['branch'], kind, url),
                              kind='milestone', save=False)
                 elif ok:

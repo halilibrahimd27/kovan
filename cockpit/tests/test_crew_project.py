@@ -371,6 +371,29 @@ class BranchAndPushTests(CrewTestCase):
         self.assertIn('Reviewer saw 100% of the changed production lines (2 of 2 files), 0% of the test lines.',
                       [b['text'] for b in c['board']])
 
+    def test_a_request_command_opens_the_merge_request_once_when_the_goal_is_done(self):
+        body = os.path.join(self.tmp, 'body.txt')
+        req = '%s -c "import sys; open(%r, \'w\').write(sys.stdin.read()); print(\'MR: https://git.example.edu/team/app/-/merge_requests/7\')" {branch} {base} {title}' % (PY, body)
+        c = self.new(pr=True, branch='feature/m1', push_command=self.push, request_command=req)
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(2)))
+        for i in range(2):
+            self.drive(c, lambda c: (c.get('wait') or {}).get('role') in ('developer', 'planner'))
+            if c['wait']['role'] == 'planner':
+                self.role(c, 'planner').reply(fenced({'action': 'continue', 'reason': 'clean'}))
+                self.drive(c, self.waiting_on(c, 'developer'))
+            with open(os.path.join(self.work, 'f%d.py' % i), 'w') as f:
+                f.write('A = %d\n' % i)
+            self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 's'}))
+            self.drive(c, self.waiting_on(c, 'reviewer'))
+            self.assertFalse(os.path.exists(body))                                  # no request per milestone
+            self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'ok', 'commit_message': 'feat: f%d' % i}))
+        self.drive(c, lambda c: c['phase'] == 'done')
+        self.assertEqual(c['git']['pr_url'], 'https://git.example.edu/team/app/-/merge_requests/7')
+        self.assertIn('Opened a merge request: https://git.example.edu/team/app/-/merge_requests/7', [b['text'] for b in c['board']])
+        with open(body) as f:
+            self.assertIn('### Milestones', f.read())
+
     def test_a_scheduled_crew_branches_when_it_starts(self):
         c = self.new(pr=True, branch='feature/m1-sso', push_command=self.push, start_at=int((time.time() + 3600) * 1000))
         self.assertEqual(sh(self.work, 'git', 'branch', '--show-current').strip(), 'main')     # nothing changes yet
@@ -616,6 +639,53 @@ class AdvisorTests(CrewTestCase):
         self.assertEqual(c['reason'], 'Developer needs you: Still no password.')
         you_approve = {'id': 'x', 'options': {'approver': 'you', 'advisor': {'sid': '', 'name': 'PM'}}}
         self.assertFalse(self.crews.advisor_unblocks(you_approve, {'id': 'm'}, 'b'))    # you approve: blockers too
+
+    def finished_crew(self, **opts):
+        self.verdict('approve')
+        c = self.new(plan_approval=True, approver='advisor', advisor={'sid': '', 'name': 'PM'}, **opts)
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(1)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'ok'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'ok', 'commit_message': 'feat: a'}))
+        self.drive(c, lambda c: c['phase'] == 'done' and c['id'] not in self.crews.busy)
+        return c
+
+    def test_with_auto_next_the_advisor_starts_the_next_goal_from_the_roadmap(self):
+        c = self.finished_crew()
+        self.assertEqual(c['phase'], 'done')                                        # auto_next off: it waits for you
+        os.environ['FAKE_ADVISOR_RESULT'] = 'Roadmap read.\n```json\n%s\n```' % json.dumps(
+            {'next': True, 'goal': 'M2: the second package from docs/09.', 'branch': 'kovan/m2', 'reason': 'next in docs/09'})
+        self.crews.update_options(c['id'], {'auto_next': True})
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.assertEqual(c['goal'], 'M2: the second package from docs/09.')
+        with open(self.log) as f:
+            task = json.load(f)['stdin']
+        self.assertIn('"next": true | false', task)
+        self.assertIn('Build a tiny thing.', task)                                  # the goal it finished
+        self.assertTrue(any(b['speaker'] == 'advisor' and b['kind'] == 'goal' for b in c['board']))
+        self.assertIn('M2: the second package from docs/09.', self.role(c, 'planner').sent[-1])
+
+    def test_the_advisor_may_leave_the_next_goal_to_you_and_is_asked_once(self):
+        c = self.finished_crew(auto_next=True, hours={'days': list(range(7)), 'start': '00:00', 'end': '23:59'})
+        os.environ['FAKE_ADVISOR_RESULT'] = 'Read.\n```json\n{"next": false, "reason": "M2 needs the owner to merge M1"}\n```'
+        self.drive(c, lambda c: any('leaves the next goal to you' in b['text'] for b in c['board']))
+        self.assertEqual(c['phase'], 'done')
+        n = sum('leaves the next goal to you' in b['text'] for b in c['board'])
+        for _ in range(5):
+            self.crews.tick()
+        self.assertEqual(sum('leaves the next goal to you' in b['text'] for b in c['board']), n)   # once per goal
+
+    def test_the_next_goal_waits_for_the_working_hours(self):
+        c = self.finished_crew()
+        today = time.localtime().tm_wday
+        self.crews.update_options(c['id'], {'auto_next': True, 'hours': {
+            'days': [d for d in range(7) if d != today], 'start': '00:00', 'end': '23:59'}})
+        for _ in range(5):
+            self.crews.tick()
+        self.assertEqual(c['phase'], 'done')
+        self.assertNotIn('next_asked', c)
 
     def test_an_unreachable_advisor_does_not_hold_up_the_plan(self):
         server.STORE.transcripts = {}

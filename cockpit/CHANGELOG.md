@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0 — 2026-12-05
+
+- **The advisor starts the next goal** (`auto_next`, with *the advisor approves*). When a goal is done, the advisor
+  reads the project's own roadmap and picks the next goal and its branch (stacked on the last one); the crew goes on
+  in its working hours. It leaves the goal to you when the roadmap is finished or the next step needs the owner (a
+  decision, credentials, a merge or release). Asked once per finished goal.
+- **Request command** (`request_command`, with a push command): kovan opens the merge/pull request itself — once,
+  when the goal is done, never per milestone. `{branch}` `{base}` `{title}` are filled in (the title is the crew's
+  name and the goal's first line) and the request body comes on standard input; the command prints the address.
+  Merging stays with you.
+
 ## 0.11.1 — 2026-12-05
 
 - **Acceptance criteria are no longer cut at 400 characters** (now 2,000, up to 16 per milestone). A crew's long
