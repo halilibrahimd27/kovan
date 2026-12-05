@@ -722,9 +722,11 @@ class LeanCrewTests(CrewTestCase):
         self.assertEqual((c['reason'], c['pause_kind'], c['wait']['resume']), ('usage limit', 'quota', True))
         self.assertGreater(c['resume_at'], crew.now_ms() + 20 * 60 * 1000)    # no reset time known: half an hour
         self.assertEqual(len(dev.sent), 1)                                      # no "reply again with the JSON"
+        self.crews.note(c['id'], 'Mind the SAML variants.', 'developer')       # left during the pause
         c['resume_at'] = crew.now_ms() - 1                                      # the window resets
         self.drive(c, lambda c: len(dev.sent) == 2)
-        self.assertEqual(dev.sent[1], crew.CONTINUE)
+        self.assertTrue(dev.sent[1].startswith(crew.CONTINUE))
+        self.assertIn('Mind the SAML variants.', dev.sent[1])                   # the note goes with the resume
         self.assertIs(self.role(c, 'developer'), dev)                          # the same session
         dev.reply(fenced({'status': 'done', 'summary': 'finished after the pause'}))
         self.drive(c, self.waiting_on(c, 'reviewer'))

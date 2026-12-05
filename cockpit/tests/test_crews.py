@@ -273,11 +273,17 @@ class CrewFlowTests(CrewTestCase):
         self.drive(c, self.waiting_on(c, 'reviewer'))
         self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'ok'}))
         self.drive(c, self.waiting_on(c, 'planner'))
-        new = [{'title': 'Step 2a', 'goal': 'half', 'acceptance': ['a']}, {'title': 'Step 2b', 'goal': 'half', 'acceptance': ['b']}]
+        self.crews.note(c['id'], 'Pin the base image.', 'developer', c['plan']['milestones'][1]['id'])
+        long = 'x' * 900
+        new = [{'title': 'Step 2a', 'goal': 'half', 'acceptance': ['a', long]}, {'title': 'Step 2b', 'goal': 'half', 'acceptance': ['b']}]
         self.role(c, 'planner').reply(fenced({'action': 'split', 'reason': 'too big', 'milestones': new}))
         self.drive(c, self.waiting_on(c, 'developer'))
         self.assertEqual([m['title'] for m in c['plan']['milestones']], ['Step 1', 'Step 2a', 'Step 2b'])
         self.assertIn('Step 2a', self.role(c, 'developer').sent[-1])
+        self.assertEqual(c['plan']['milestones'][1]['acceptance'][1], long)          # not cut at 400 characters
+        self.assertEqual([n['milestone'] for n in c['notes']], [c['plan']['milestones'][2]['id']])  # the note moved
+        self.assertNotIn('Pin the base image.', self.role(c, 'developer').sent[-1])   # …to the last new milestone
+        self.assertIn('1 note(s) for a replaced milestone now wait for “Step 2b”.', [b['text'] for b in c['board']])
 
     def test_ideas_mode_pick_then_plan(self):
         c = self.crews.create('Ideas', '', 'tools for gardeners', 'ideas', self.work, {'plan_approval': False})

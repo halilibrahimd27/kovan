@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.1 — 2026-12-05
+
+- **Acceptance criteria are no longer cut at 400 characters** (now 2,000, up to 16 per milestone). A crew's long
+  criteria had been ending mid-sentence and the Developer guessed the rest.
+- **Notes left during a pause reach the role when it resumes** (with the "continue" message), not one task later.
+- **A replan keeps the notes** of the milestones it replaced: they wait for the last new milestone, and the
+  boardroom says so.
+- Every task says that the day of the week or the time of day is never a reason to stop or postpone work (roles had
+  read a project's "no work at weekends" rule, meant for the product, as a rule for the crew).
+
 ## 0.11.0 — 2026-12-04
 
 - **Review coverage.** After every Reviewer and gate turn the boardroom says how much of the change the role
