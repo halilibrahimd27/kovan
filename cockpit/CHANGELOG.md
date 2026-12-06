@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.1 — 2026-12-06
+
+- **The closing milestone carries the non-blocking findings.** Findings the extra roles let through were kept only
+  in commit messages, where no later milestone planned them. The last milestone of a goal now gets every one of
+  them in its Developer and Reviewer tasks and records each where the project keeps its open items (or a short
+  `FOLLOW-UPS.md`), with where it will be handled.
+- **A note for the Planner is no longer lost on clean milestones.** A clean milestone skips the Planner's replan,
+  so a note left for the Planner waited forever. Such a note now gives the Planner a replan turn.
+- **The advisor's brief outlives its first goal.** After the first goal the advisor is told that the brief may name
+  an earlier goal's milestones and to apply its intent to the current goal (an advisor had found the first goal's
+  criteria in its brief while reviewing the second goal's plan).
+
 ## 0.12.0 — 2026-12-05
 
 - **The advisor starts the next goal** (`auto_next`, with *the advisor approves*). When a goal is done, the advisor

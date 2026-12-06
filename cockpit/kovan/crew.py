@@ -592,6 +592,35 @@ def findings_text(findings, lang='en'):
     return '\n'.join('- [%s] %s%s%s' % (sev(f['severity']), where(f), f['note'], (' — ' + f['fix']) if f['fix'] else '')
                      for f in findings)
 
+def carried_findings(crew, m):
+    """The closing milestone of a goal carries the non-blocking findings its earlier milestones left. Until then they
+    live only in commit messages, where no later milestone plans them."""
+    ms = (crew.get('plan') or {}).get('milestones') or []
+    if not ms or ms[-1] is not m:
+        return ''
+    parts = ['%s:\n%s' % (x['title'], '\n'.join(x['commit_notes'].values()))
+             for x in ms[:-1] if x.get('status') == 'done' and x.get('commit_notes')]
+    if not parts:
+        return ''
+    return ('\nThis is the closing milestone of the goal. Its earlier milestones left these non-blocking findings, so '
+            'far recorded only in their commit messages. Before the goal closes, record each one where the project '
+            'keeps its open items (its issue or follow-up list; if it has none, a short FOLLOW-UPS.md), with where it '
+            'will be handled — a later milestone or goal — unless this milestone fixes it or it no longer applies; say '
+            'which in your summary:\n%s\n' % server.clip('\n\n'.join(parts), 8000))
+
+
+def advisor_notes(crew, head):
+    """The operator's notes for the advisor. They are written once and stay with the crew, so after the first goal
+    they may name an earlier goal's milestones or criteria: the advisor applies their intent to the current goal."""
+    brief = ((crew.get('options') or {}).get('advisor') or {}).get('brief')
+    if not brief:
+        return ''
+    if crew.get('earlier'):
+        head += (' (written once for this crew and possibly for an earlier goal: where they name an earlier goal\'s '
+                 'milestones, criteria or documents, apply their intent to the current goal)')
+    return '\n\n%s:\n%s' % (head, brief)
+
+
 # File tools are allowed only inside the crew's workspace: in acceptEdits mode Claude Code asks about exactly
 # the paths *outside* it, so "allow every Read" would hand out ~/.ssh.
 FILE_TOOLS = {'Read': 'file_path', 'Edit': 'file_path', 'Write': 'file_path', 'MultiEdit': 'file_path',
@@ -2370,6 +2399,7 @@ class Crews:
             task += ('\nThe Scout read the project for you; its brief (checked file:line references) follows. Start from '
                      'it: open files to edit them or when a detail is missing, not to re-explore.\n<brief>\n%s\n</brief>\n'
                      % m['brief'])
+        task += carried_findings(crew, m)
         if crew.get('feedback'):
             task += '\nThis is attempt %d. Fix these problems first:\n%s\n' % (m['attempts'] + 1, crew['feedback'])
         return task + ('\nImplement the milestone. JSON shape: {"status": "done" | "blocked", "summary": "what you '
@@ -2406,8 +2436,8 @@ class Crews:
                 '"commit_message": "conventional commit subject in English, imperative mood, at most 72 characters '
                 'including the type, e.g. feat(parser): add table support", "commit_body": "2-5 short lines in English: '
                 'what changed and why"}' % (
-                    m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']), dev_summary, check, diff,
-                    ('\n\n' + note) if note else ''))
+                    m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']) + carried_findings(crew, m),
+                    dev_summary, check, diff, ('\n\n' + note) if note else ''))
 
     def replan_task(self, crew, m, outcome):
         remaining = [x for x in crew['plan']['milestones'] if x['status'] == 'pending']
@@ -2478,8 +2508,7 @@ class Crews:
                     crew['name'], server.tilde(crew['dir']), crew['goal'], plan.get('summary', ''),
                     crew['options']['check'] or plan.get('check_command') or '(none)', milestones_text(plan['milestones'])))
         advisor = crew['options'].get('advisor') or {}
-        if advisor.get('brief'):
-            text += '\n\nCheck in particular:\n' + advisor['brief']
+        text += advisor_notes(crew, 'Check in particular')
         if self.advisor_approves(crew):
             text += ('\n\nYou decide: the crew starts as soon as you approve, nobody else reviews the plan. Approve when '
                      'nothing must change before the work starts (improvements that can wait are not changes). End your '
@@ -2622,7 +2651,7 @@ class Crews:
                     crew['name'], server.tilde(crew['dir']), server.clip(crew.get('goal') or '', 3000),
                     '; '.join('%s (%s)' % (m['title'], m['status']) for m in plan) or '—',
                     '\n'.join('- ' + g for g in earlier) or '—', branch or '—',
-                    ('\n\nThe project\'s notes for you:\n' + advisor['brief']) if advisor.get('brief') else '',
+                    advisor_notes(crew, 'The project\'s notes for you'),
                     LANGUAGE_NOTE.get(crew['options'].get('lang'), '')))
 
     def do_next_goal(self, crew, _):
@@ -2682,7 +2711,7 @@ class Crews:
                     number, len(plan['milestones']), m['title'], m.get('goal', ''),
                     '\n'.join('- ' + a for a in m.get('acceptance') or []) or '- (see goal)',
                     server.clip(m.get('blocker') or '', 4000),
-                    ('\n\nThe project\'s notes for you:\n' + advisor['brief']) if advisor.get('brief') else '',
+                    advisor_notes(crew, 'The project\'s notes for you'),
                     LANGUAGE_NOTE.get(crew['options'].get('lang'), '')))
 
     def do_unblock(self, crew, m):
@@ -3072,6 +3101,9 @@ class Crews:
         """Did the milestone pass at the first attempt, so the plan needs no second look?"""
         if crew['options'].get('replan', 'auto') != 'auto' or TEMPLATES.get(crew.get('template') or '', {}).get('replan'):
             return False
+        if any(not n['delivered'] and n.get('role') == 'planner' and n.get('milestone') in (None, m['id'])
+               for n in crew.get('notes') or []):
+            return False        # a note for the Planner reaches it only in a Planner turn: give it one
         return m.get('attempts', 0) == 0 and not m.get('rechecks') and (m.get('ci') or {}).get('state') in (None, 'green')
 
     def retire_roles(self, crew, m):

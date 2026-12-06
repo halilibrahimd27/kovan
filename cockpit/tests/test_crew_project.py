@@ -209,6 +209,28 @@ class ProjectCrewTests(CrewTestCase):
         self.assertIn('Milestone “Step 2” just finished', planner.sent[-1])
         self.assertIn('Work economically', planner.sent[0])                       # every charter carries the rule
 
+    def test_a_note_for_the_planner_gets_a_planner_turn_after_a_clean_milestone(self):
+        c = self.new(replan='auto')
+        self.drive(c, self.waiting_on(c, 'planner'))
+        planner = self.role(c, 'planner')
+        planner.reply(fenced(self.plan(3)))
+        self.crews.note(c['id'], 'Add the audit-chain criterion to Step 3.', 'planner', None)
+        self.build(c, 1)                                                           # clean, but a note waits …
+        self.drive(c, self.waiting_on(c, 'planner'))                              # … so the Planner gets its turn
+        self.assertIn('Milestone “Step 1” just finished', planner.sent[-1])
+        self.assertIn('Add the audit-chain criterion to Step 3.', planner.sent[-1])
+        planner.reply(fenced({'action': 'continue', 'reason': 'noted'}))
+        self.build(c, 2)                                                           # nothing waits any more
+        self.drive(c, self.waiting_on(c, 'developer'))
+        self.assertEqual(len(planner.sent), 2)
+
+    def test_the_advisor_applies_old_notes_to_the_current_goal(self):
+        c = {'options': {'advisor': {'brief': 'Does the plan cover K0-K5?'}}}
+        self.assertEqual(crew.advisor_notes(c, 'Check in particular'), '\n\nCheck in particular:\nDoes the plan cover K0-K5?')
+        c['earlier'] = [{'goal': 'M1'}]
+        self.assertIn('apply their intent to the current goal', crew.advisor_notes(c, 'Check in particular'))
+        self.assertEqual(crew.advisor_notes({'options': {}}, 'x'), '')
+
     def test_without_fresh_sessions_the_developer_stays(self):
         c = self.new(fresh=False)
         self.drive(c, self.waiting_on(c, 'planner'))

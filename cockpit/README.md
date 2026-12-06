@@ -54,7 +54,11 @@ you watch them talk in the **boardroom**. It is a single Python package with no 
   commit — GitHub Actions, commit statuses from Jenkins and others, GitLab pipelines (via `glab`), or a status
   command of your own. A red CI sends the milestone back to the Developer with the failing jobs and their logs.
 - Steering notes reach a working role immediately, otherwise its next task; a note can wait for a later milestone.
-  Pause, resume, stop, retry, skip.
+  A note for the Planner gets it a turn after the current milestone, even a clean one. Pause, resume, stop, retry,
+  skip.
+- Non-blocking findings of the extra roles go into the commit message, and the **closing milestone** of a goal gets
+  them all: it records each one where the project keeps its open items, with where it will be handled, so none is
+  left behind in the git log.
 - A narrow permission policy answers routine prompts; everything else waits for you (see [SECURITY.md](SECURITY.md#crews)).
 - The finance officer pauses a crew before the 5-hour usage window runs out and resumes it afterwards.
 
@@ -221,7 +225,8 @@ and most can be changed later under **Settings → Edit** on the crew page:
   session that reads the project, which is cheap, or one of your existing sessions, for example the one where you
   designed the project. An existing session is asked in a fork (`--fork-session`), so its own conversation is left
   untouched. Forking a long conversation costs a lot of usage. You can give the advisor a brief (what to check) and
-  files whose contents go into its task. Its answer appears in the boardroom before the approval.
+  files whose contents go into its task. Write the brief for the crew rather than for one goal; after the first goal
+  kovan tells the advisor to apply it to the current goal. Its answer appears in the boardroom before the approval.
   With *Who approves the plan: the advisor* it decides instead of you: it may send the plan back to the Planner up to
   three times, then the crew starts by itself (or the plan waits for you when there is no clear verdict). The
   advisor answers the crew's blockers too: when a role is stuck, or a milestone fails all its attempts, the advisor

@@ -537,6 +537,24 @@ class CrewTeamTests(CrewTestCase):
         self.assertIn('[medium] app.py: no input length limit', body)
         self.assertEqual(c['plan']['milestones'][0]['findings']['security'][0]['severity'], 'medium')
 
+    def test_the_closing_milestone_carries_the_non_blocking_findings(self):
+        c = self.team_crew(team=['security'], replan='auto')
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(2)))
+        self.to_review(c, 'app.py', 'x = 1\n')
+        first = self.role(c, 'developer')
+        self.assertNotIn('closing milestone', first.sent[0])                    # milestone 1 of 2: nothing to carry
+        self.approve(c)
+        self.drive(c, self.waiting_on(c, 'security'))
+        self.role(c, 'security').reply(fenced({'verdict': 'approve', 'summary': 'Fine.', 'findings': [
+            {'severity': 'low', 'file': 'app.py', 'line': 1, 'note': 'login cookie could use the __Host- prefix'}]}))
+        self.to_review(c, 'b.py', 'y = 2\n')                                    # the last milestone …
+        last = self.role(c, 'developer').sent[-1]
+        self.assertIn('This is the closing milestone of the goal', last)       # … carries what the first one left
+        self.assertIn('Step 1:\nSecurity auditor:\n- [low] app.py:1: login cookie could use the __Host- prefix', last)
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        self.assertIn('login cookie could use the __Host- prefix', self.role(c, 'reviewer').sent[-1])
+
     def test_advisory_role_never_blocks(self):
         c = self.team_crew(team=[{'title': 'Style coach', 'job': 'Point out naming and readability problems.',
                                   'stage': 'gate', 'block_on': []}])
