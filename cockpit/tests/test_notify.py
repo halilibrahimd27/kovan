@@ -232,6 +232,17 @@ class NotifierTests(CrewTestCase):
         n2 = self.notifier()                                                          # kovan restarted: not again
         self.assertFalse([m for m in n2.look() if 'shift report' in m.title])
 
+    def test_an_alert_goes_out_once(self):
+        n = self.notifier()
+        c = self.new()
+        c['alert'] = {'id': 'x-push-1', 'title': '⬢ Test crew · commits are not reaching the server',
+                      'body': '2 milestones in a row could not be pushed (offline).'}
+        alerts = [m for m in n.look() if 'not reaching' in m.title]
+        self.assertEqual(len(alerts), 1)
+        self.assertIn('2 milestones in a row could not be pushed', FakeWebhook.posts[-1]['text'])
+        self.assertFalse([m for m in n.look() if 'not reaching' in m.title])          # once
+        self.assertFalse([m for m in self.notifier().look() if 'not reaching' in m.title])   # not again after a restart
+
     def test_a_blocker_the_advisor_reads_is_not_sent_until_it_comes_to_you(self):
         n = self.notifier()
         c = self.new()

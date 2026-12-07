@@ -487,6 +487,45 @@ class BranchAndPushTests(CrewTestCase):
         self.assertEqual(ci.request_link(self.work, {'branch': 'b', 'base': 'main'}),
                          'https://github.com/example/app/compare/main...b?expand=1')
 
+    def test_unpushed_commits_are_pushed_again_and_two_failures_ask_for_you(self):
+        offline = os.path.join(self.tmp, 'offline')
+        open(offline, 'w').close()
+        push = ('%s -c "import os, sys; os.path.exists(%r) and sys.exit(\'bundle could not be placed\'); '
+                'open(%r, \'a\').write(sys.argv[1] + \'\\n\')" {branch}' % (PY, offline, self.log))
+        c = self.new(pr=True, branch='feature/m2', push_command=push, replan='auto')
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.plan(3)))
+        for n in (1, 2):
+            self.drive(c, self.waiting_on(c, 'developer'))
+            with open(os.path.join(self.work, 'f%d.py' % n), 'w') as f:
+                f.write('N = %d\n' % n)
+            self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': str(n)}))
+            self.drive(c, self.waiting_on(c, 'reviewer'))
+            self.role(c, 'reviewer').reply(fenced({'verdict': 'approve', 'summary': 'ok', 'commit_message': 'feat: f%d' % n}))
+            self.drive(c, lambda c: c['plan']['milestones'][n - 1]['status'] == 'done')
+            self.assertEqual(c['git']['unpushed'], n)                             # the crew goes on, the count grows
+            self.assertEqual(bool(c.get('alert')), n == 2)                        # … and the second one asks for you
+        texts = [b['text'] for b in c['board']]
+        warning = ('2 milestones in a row could not be pushed (bundle could not be placed). The commits are safe in the '
+                   'local branch feature/m2; kovan tries again when the crew pauses and when a shift starts.')
+        self.assertIn(warning, texts)
+        self.assertEqual([b['kind'] for b in c['board'] if b['text'] == warning], ['attention'])
+        self.assertEqual(c['alert']['title'], '⬢ Test crew · commits are not reaching the server')
+        self.crews.retry_push(c, 'as the crew pauses')                            # still offline
+        self.drive(c, lambda c: any(b['text'].startswith('Push retried (as the crew pauses) and failed again: bundle')
+                                    for b in c['board']))
+        os.remove(offline)                                                         # back online
+        self.crews.retry_push(c, 'at the start of the shift')
+        self.drive(c, lambda c: not c['git']['unpushed'])
+        self.assertIn('Pushed feature/m2 — the commits of 2 milestone(s) that had not reached the server are there now.',
+                      [b['text'] for b in c['board']])
+        with open(self.log) as f:
+            self.assertEqual(f.read().split(), ['feature/m2'])
+        self.crews.retry_push(c, 'as the crew pauses')                            # nothing waits: no push
+        time.sleep(0.2)
+        with open(self.log) as f:
+            self.assertEqual(f.read().split(), ['feature/m2'])
+
     def test_a_failing_push_command_is_reported(self):
         ok, err = ci.push(self.work, {'branch': 'b'}, '%s -c "import sys; print(\'hook: subject too long\'); sys.exit(1)"' % PY)
         self.assertEqual((ok, err), (False, 'hook: subject too long'))

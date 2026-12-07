@@ -91,6 +91,7 @@ REPORT_LATE = 12 * 3600     # a shift report older than this is not sent (kovan 
 SCAN_NOTE = ('Automated security scans kovan ran on this tree (`%s`, exit code %d). They are tools, not judgement: '
              'confirm each finding that matters in the code or dismiss it with a reason; a real secret or a known '
              'malicious package is critical. Noise you dismiss needs no finding.')
+PUSH_ALERT_AFTER = 2        # milestones in a row whose push failed before kovan asks for you
 BRIEF_LIMIT = 16000         # characters of the brief that reach the Developer
 SCOUT_AGENT_PROMPT = (
     "You are a read-only scout for a developer. Answer the question you are given with a short digest: the facts, "
@@ -231,6 +232,15 @@ TR_LINES = [
     (r'^“(.+)” is done', r'“\1” tamamlandı'), (r' — committed (\w+)', r' — commit: \1'), (r' and pushed\.$', ' ve push edildi.'),
     (r' \(nothing to commit\)', ' (commit’lenecek değişiklik yok)'), (r' \(push failed: ', ' (push başarısız: '),
     (r' \(commit failed: ', ' (commit başarısız: '),
+    (r'^(\d+) milestones in a row could not be pushed \((.*)\)\. The commits are safe in the local branch (\S+); kovan '
+     r'tries again when the crew pauses and when a shift starts\.$',
+     r'\1 taş üst üste push edilemedi (\2). Commit’ler yerel \3 dalında güvende; kovan ekip duraklayınca ve vardiya '
+     r'başlarken yeniden dener.'),
+    (r'^Pushed (\S+) — the commits of (\d+) milestone\(s\) that had not reached the server are there now\.$',
+     r'\1 push edildi — sunucuya ulaşmamış \2 taşın commit’leri artık orada.'),
+    (r'^Push retried \((.+?)\) and failed again: ', r'Push yeniden denendi (\1), yine başarısız: '),
+    (r'^at the start of the shift$', 'vardiya başında'), (r'^as the crew pauses$', 'ekip duraklarken'),
+    (r'^commits are not reaching the server$', 'commit’ler sunucuya ulaşmıyor'),
     (r'^Continue — ', 'Devam — '), (r'^Amend — ', 'Düzelt — '), (r'^Split — ', 'Böl — '), (r'^Escalate — ', 'Sana taşı — '),
     (r' — no reason given$', ' — gerekçe verilmedi'),
     (r'^Milestone finished — waiting for you before the next one\.$', 'Kilometre taşı bitti — sonrakinden önce seni bekliyorum.'),
@@ -1459,6 +1469,7 @@ class Crews:
         self.lock = threading.RLock()
         self.revision = 0
         self.busy = {}          # crew id -> background operation name (check, commit…)
+        self.retrying = set()   # crew ids whose unpushed commits are being pushed again
         self.role_index = {}
         if not read_only and os.path.isdir(self.dir):
             for name in sorted(os.listdir(self.dir)):
@@ -1774,6 +1785,7 @@ class Crews:
         """The crew rests (end of the working day, a long usage pause), is blocked or is finished: first keep its
         uncommitted work under refs/kovan/wip/ (a long pause must not risk it), then run its idle command, e.g.
         "make down" (not for a blocker: you may want to look at the running stack)."""
+        self.retry_push(crew, 'as the crew pauses')
         command = crew['options'].get('idle_command') if command else None
         if self.read_only or not (command or crew.get('git')):
             return
@@ -2152,6 +2164,7 @@ class Crews:
                 self.say(crew, 'kovan', 'Working hours — resuming.')
             else:
                 self.say(crew, 'finance', 'Usage window reset — resuming.', kind='finance')
+            self.retry_push(crew, 'at the start of the shift')
             return
         if phase not in WORKING:
             return
@@ -3147,7 +3160,10 @@ class Crews:
                     self.say(crew, 'kovan', 'Blocked: push failed: %s — retry, skip or stop when you are ready.' % err,
                              kind='blocked', milestone=m['id'])
                     return
+                self.push_failed(crew, m, err)
                 return self.complete(crew, m, sha, ' (push failed: %s)' % err)
+            if g.get('unpushed'):
+                g.update(unpushed=0, push_error=None)          # this push carried the waiting commits too
             if not crew['options'].get('ci'):
                 return self.complete(crew, m, sha, ' and pushed')
             m['commit'] = sha or m.get('commit')
@@ -3160,6 +3176,52 @@ class Crews:
                 if url:
                     g['pr_url'] = url
                     self.say(crew, 'kovan', 'Opened a draft pull request: %s' % url, kind='status', milestone=m['id'])
+
+    def push_failed(self, crew, m, err):
+        """A milestone's push failed: the commit is safe in the local branch, the crew goes on. Count it, and after
+        PUSH_ALERT_AFTER in a row ask for you once (boardroom and notifications)."""
+        g = crew['git']
+        g['unpushed'] = g.get('unpushed', 0) + 1
+        g['push_error'] = err
+        if g['unpushed'] != PUSH_ALERT_AFTER:
+            return
+        text = ('%d milestones in a row could not be pushed (%s). The commits are safe in the local branch %s; kovan '
+                'tries again when the crew pauses and when a shift starts.' % (g['unpushed'], server.clip(err, 160),
+                                                                               g['branch']))
+        self.say(crew, 'kovan', text, kind='attention', milestone=m['id'], save=False)
+        crew['alert'] = {'id': '%s-push-%d' % (crew['id'], now_ms()), 'body': localize(crew, text),
+                         'title': '⬢ %s · %s' % (crew['name'], localize(crew, 'commits are not reaching the server'))}
+
+    def retry_push(self, crew, why):
+        """Commits that did not reach the server are pushed again when a shift starts and when the crew pauses (the
+        next milestone's push would carry them too, but that can be hours away)."""
+        g = crew.get('git') or {}
+        o = crew['options']
+        if self.read_only or not g.get('unpushed') or o.get('ci') or crew['id'] in self.retrying:
+            return
+        if not o.get('push_command') and o.get('pr') and g.get('forge') == 'gitlab' and not g.get('mr_pushed'):
+            return              # the first GitLab push carries the merge request options: leave it to the milestone
+        self.retrying.add(crew['id'])
+
+        def work():
+            try:
+                ok, err = ci.push(crew['dir'], g, o.get('push_command') or '')
+            except Exception as e:  # noqa: BLE001 - a retry must never take the crew down
+                ok, err = False, type(e).__name__
+            with self.lock:
+                self.retrying.discard(crew['id'])
+                if not g.get('unpushed'):
+                    return          # a milestone's push got there first
+                if ok:
+                    n = g['unpushed']
+                    g.update(unpushed=0, push_error=None)
+                    self.say(crew, 'kovan', 'Pushed %s — the commits of %d milestone(s) that had not reached the server '
+                             'are there now.' % (g['branch'], n), kind='status')
+                else:
+                    g['push_error'] = err
+                    self.say(crew, 'kovan', 'Push retried (%s) and failed again: %s' % (
+                        localize(crew, why), server.clip(err, 160)), kind='status')
+        threading.Thread(target=work, daemon=True, name='crew-push').start()
 
     def do_ci(self, crew, m):
         sha = git(crew['dir'], 'rev-parse', 'HEAD')[1].strip()

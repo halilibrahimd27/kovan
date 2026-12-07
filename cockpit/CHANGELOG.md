@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.2 — 2026-12-07
+
+- **Unpushed commits are pushed again.** A failed push leaves the commit in the local branch and the crew goes on,
+  but the next try used to come only with the next milestone, hours later. kovan now retries when the crew pauses
+  and when a shift starts, and says on the board when the waiting commits reach the server.
+- **Two failed pushes in a row ask for you.** After the second milestone in a row that could not be pushed, kovan
+  puts a line that needs you on the board and sends one notification. (A crew's commits had stayed on one computer
+  for 22 hours while every milestone note said "push failed".)
+
 ## 0.12.1 — 2026-12-06
 
 - **The closing milestone carries the non-blocking findings.** Findings the extra roles let through were kept only

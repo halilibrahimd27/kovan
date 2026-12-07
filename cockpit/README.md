@@ -208,7 +208,7 @@ and most can be changed later under **Settings → Edit** on the crew page:
   also go to every role session as Claude Code deny rules, so with the Trusted policy, where nothing asks, those
   commands are refused.
 - **Branch, push command and commit trailer**, e.g. `feature/m1-sso`, your own push script with `{branch}`, and a
-  `Co-Authored-By:` line. With a push command the crew pushes after every milestone. At the end it gives you a
+  `Co-Authored-By:` line. With a push command the crew pushes after every milestone. A failed push does not stop the crew: kovan tries again when the crew pauses and when a shift starts, and two milestones in a row that could not be pushed ask for you (boardroom and notifications). At the end it gives you a
   link that opens the merge or pull request with the branches filled in; opening it is up to you.
 - **Idle command.** Runs when the crew rests for the day, pauses at a usage limit for more than an hour, or
   finishes, e.g. `make down`. Before it, kovan keeps the uncommitted work (also when the crew is blocked) as a
