@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.0 — 2026-12-10
+
+**The general manager proposes the crew and prices the plan**
+- **Give a job → a proposal.** As you type the goal in the office, Kovan proposes a crew template from the goal's words
+  (bug fix, security audit, secure feature, or a feature crew), names the roles it brings and prices a typical plan of
+  that template. The proposal picks the template in the dialog until you choose one yourself.
+- **The plan comes with a price.** The plan approval card in the office and the plan in the control room show what the
+  remaining milestones are likely to cost, e.g. *6 milestones ≈ 2.0 five-hour windows, about 18% of the week (from 7
+  finished milestones of this crew)*. Prices are medians of finished milestones (their `five_used` share of a
+  five-hour window and the weekly points they moved); a crew's own history decides once it has three milestones.
+  Crew summaries carry it as `estimate`; `/api/crew/suggest?goal=&lang=` returns the proposal.
+- The demo's finished milestones carry five-hour shares, so the demo shows prices.
+
 ## 0.16.0 — 2026-12-10
 
 **Token economy: a batching reminder inside the turn**

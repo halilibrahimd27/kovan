@@ -773,6 +773,52 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class ProposalTests(CrewTestCase):
+    """The general manager's proposal for a new goal and the price of a plan."""
+
+    def test_the_goal_s_words_pick_the_crew(self):
+        for goal, want in (('Login sayfasındaki HATA düzeltilsin', ('bugfix', 'hata')),
+                           ('ARIZA kaydı ekranı', ('bugfix', 'arıza')),
+                           ('Mevcut kodun güvenlik denetimi', ('audit', 'denetim')),
+                           ('Add OAuth sign in to the admin panel', ('secure', 'oauth')),
+                           ('Kullanıcı yetkilendirme modülü', ('secure', 'yetki')),
+                           ('Kurum için oda rezervasyon sistemi', ('feature', '')),
+                           ('a debug panel and a prefix tree', ('feature', ''))):   # words match at a word's start
+            self.assertEqual(crew.suggest_template(goal), want, goal)
+
+    def plan(self, c, done, left=0):
+        ms = [{'id': 'm%d' % i, 'title': 'M%d' % i, 'status': 'done', 'attempts': 1,
+               'usage': {'five_used': f, 'week_from': 40 + i, 'week_to': 40 + i + w}} for i, (f, w) in enumerate(done)]
+        ms += [{'id': 'n%d' % i, 'title': 'N%d' % i, 'status': 'pending', 'attempts': 0, 'usage': {}} for i in range(left)]
+        c['plan'] = {'milestones': ms}
+
+    def test_a_plan_is_priced_from_finished_milestones(self):
+        old = self.crews.create('Old crew', 'Build a tiny thing.', '', 'goal', os.path.join(self.tmp, 'old'), {'scout': False})
+        c = self.new()
+        self.assertIsNone(self.crews.estimate(c))                          # no plan, no history
+        self.plan(c, [], left=6)
+        self.assertIsNone(self.crews.estimate(c))                          # a plan, but nothing finished anywhere
+        self.plan(old, [(30, 3), (40, 4), (20, 2)])
+        self.assertEqual(self.crews.estimate(c), {'milestones': 6, 'per_milestone': 30, 'windows': 1.8, 'basis': 3,
+                                                  'week': 18, 'own': False})
+        self.plan(c, [(10, 1), (10, 1), (12, 1)], left=2)                   # its own three finished milestones decide
+        self.assertEqual(self.crews.estimate(c), {'milestones': 2, 'per_milestone': 10, 'windows': 0.2, 'basis': 3,
+                                                  'week': 2, 'own': True})
+        self.plan(c, [(10, 1)] * 3)
+        self.assertIsNone(self.crews.estimate(c))                          # nothing left to do
+        self.assertIn('estimate', self.crews.summary(old))
+
+    def test_the_proposal_names_the_crew_and_prices_a_typical_plan(self):
+        self.plan(self.new(), [(30, 3), (40, 4), (20, 2)])
+        s = self.crews.suggest('Ödeme sayfası çöküyor', 'tr')
+        self.assertEqual((s['template'], s['word'], s['tester']), ('bugfix', 'çök', True))
+        self.assertEqual(s['team'], ['Planlayıcı', 'Geliştirici', 'İnceleyici', 'Testçi'])
+        self.assertEqual(s['estimate']['milestones'], crew.TYPICAL_MILESTONES['bugfix'])
+        s = self.crews.suggest('Add OAuth sign in', 'en')
+        self.assertEqual(s['team'], ['Planner', 'Developer', 'Reviewer', 'Security auditor'])
+        self.assertEqual(s['title'], 'Secure feature crew')
+
+
 class LeanCrewTests(CrewTestCase):
     """Keeping the roles lean: context ceiling, cache and output settings, the scout's brief, the read guard, the
     usage pause in the middle of a turn, and each milestone's share of the 5-hour window."""

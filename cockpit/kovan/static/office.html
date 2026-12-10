@@ -20,6 +20,9 @@ html,body{margin:0;height:100%;overflow:hidden;font:14px/1.4 -apple-system,Blink
 .dec{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:12px;padding:9px 11px;box-shadow:0 6px 20px #00000014;font-size:12.5px}
 .dec b{display:block;font-size:13px}
 .dec .why{color:#5d5a68;margin:3px 0 7px;max-height:60px;overflow:hidden}
+.dec .cost{color:#5d5a68;font-size:12px;margin:-3px 0 7px}
+.sug{background:#f4f1ea;border-radius:8px;padding:8px 10px;font-size:12.5px;line-height:1.45;margin:2px 0 8px;min-height:18px}
+.sug:empty{display:none}
 .dec .acts{display:flex;gap:6px;flex-wrap:wrap}
 .dec button{padding:6px 10px;font-size:12px}
 .feed{flex:none;max-height:44vh;overflow:auto;background:#fffdf9e8;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:14px;padding:8px 12px;box-shadow:0 8px 28px #0000001a;z-index:5}
@@ -153,6 +156,9 @@ const TX = {
   gName: ['Proje adı', 'Project name'], gGoal: ['Ne yapılsın?', 'What should be built?'], gDir: ['Klasör (git deposu ya da boş klasör)', 'Folder (a git repository or an empty folder)'],
   gTpl: ['Ekip türü', 'Crew type'], gCrew: ['Kime?', 'For'], gNew: ['Yeni ekip kur', 'A new crew'], gNext: ['bitmiş ekibe yeni iş', 'next job for a finished crew'],
   gNote: ['Ayrıntılı ayarlar (model, mesai, CI) Kontrol odasında.', 'Detailed options (models, hours, CI) are in the Control room.'],
+  sugLead: ['%s önerir', '%s proposes'], sugWhy: ['hedefte “%s” geçiyor', 'the goal says “%s”'], sugPlan: ['Tipik plan', 'A typical plan'],
+  sugNoCost: ['Bütçe tahmini için henüz biten kilometre taşı yok.', 'No finished milestones yet to price the work.'],
+  budget: ['Tahmini bütçe', 'Estimated cost'],
   cancel: ['Vazgeç', 'Cancel'], start: ['Başlat', 'Start'], save: ['Kaydet', 'Save'], created: ['Ekip kuruldu, iş başlıyor', 'Crew created, work starts'],
   setTitle: ['Ofis ayarları', 'Office settings'], setBoss: ['Adın (etiketlerde ve konuşmalarda)', 'Your name (on tags and in talk)'],
   setCat: ['Kedinin adı', 'The cat’s name'], setHello: ['Hoş geldin! Sana nasıl seslenelim?', 'Welcome! What should we call you?'],
@@ -1097,15 +1103,27 @@ function boardNews(vs) {
 }
 
 /* ---- the boss's desk: decisions ---- */
+// What a plan is likely to cost (crew.price): "6 milestones ≈ 2.0 five-hour windows, about 18% of the week (…)"
+function costText(e) {
+  const tr = LANG === 'tr', n = e.milestones, pct = n * e.per_milestone, w = String(e.windows);
+  const win = e.windows >= 1 ? (tr ? '≈ ' + w.replace('.', ',') + ' adet 5 saatlik pencere' : '≈ ' + w + ' five-hour windows')
+    : (tr ? '5 saatlik pencereden ≈ %' + pct : '≈ ' + pct + '% of a five-hour window');
+  const wk = e.week != null ? (tr ? ', haftalık limitten ≈ %' + e.week : ', about ' + e.week + '% of the week') : '';
+  const basis = tr ? ' (' + (e.own ? 'bu ekibin' : 'ekiplerin') + ' biten ' + e.basis + ' taşına göre)'
+    : ' (from ' + e.basis + ' finished milestone' + (e.basis === 1 ? '' : 's') + (e.own ? ' of this crew' : '') + ')';
+  return (tr ? n + ' taş ' : n + ' milestone' + (n === 1 ? ' ' : 's ')) + win + wk + basis;
+}
 function renderDesk(vs) {
   const box = $('#desk'); box.innerHTML = '';
   if (!vs.length) { const d = document.createElement('div'); d.className = 'dec'; d.style.borderLeftColor = '#8d8798'; d.textContent = t('noCrew'); box.appendChild(d); return; }
   for (const v of vs.filter(x => ASKS.includes(x.phase) || (x.phase === 'paused' && !x.pause_kind))) {
     const d = document.createElement('div'); d.className = 'dec';
     const title = v.phase === 'plan_review' ? t('dPlan') : v.phase === 'milestone_review' ? t('dMs') : v.phase === 'choosing' ? t('dChoose') : v.phase === 'blocked' ? t('dBlocked') : t('pPaused');
-    d.innerHTML = '<b></b><div class="why"></div><div class="acts"></div>';
+    d.innerHTML = '<b></b><div class="why"></div><div class="cost"></div><div class="acts"></div>';
     d.querySelector('b').textContent = v.name + ' · ' + title;
     d.querySelector('.why').textContent = clip(v.reason || (v.current && v.current.title) || v.goal || '', 220);
+    if (v.phase === 'plan_review' && v.estimate) d.querySelector('.cost').textContent = t('budget') + ': ' + costText(v.estimate);
+    else d.querySelector('.cost').remove();
     const acts = d.querySelector('.acts');
     const btn = (label, fn, pri) => { const b = document.createElement('button'); b.textContent = label; if (pri) b.className = 'pri'; b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { toast(String(e.message || e)); b.disabled = false; } }; acts.appendChild(b); };
     const act = (action, extra) => v.tour ? TOUR.act(action, extra) : api('/api/crew/action', Object.assign({ id: v.id, action }, extra || {})).then(soon);
@@ -1260,14 +1278,29 @@ async function giveDlg() {
   openDlg('<h2>' + esc(t('giveTitle')) + '</h2>' +
     (done.length ? '<label>' + esc(t('gCrew')) + '<select id="gWho"><option value="">' + esc(t('gNew')) + '</option>' + done.map(v => '<option value="' + esc(v.id) + '">' + esc(v.name) + ' · ' + esc(t('gNext')) + '</option>').join('') + '</select></label>' : '') +
     '<label id="gNameL">' + esc(t('gName')) + '<input id="gName" maxlength="60"></label>' +
-    '<label>' + esc(t('gGoal')) + '<textarea id="gGoal" maxlength="6000"></textarea></label>' +
+    '<label>' + esc(t('gGoal')) + '<textarea id="gGoal" maxlength="6000"></textarea></label><div class="sug" id="gSug"></div>' +
     '<label id="gDirL">' + esc(t('gDir')) + '<input id="gDir" list="gDirs"><datalist id="gDirs"></datalist></label>' +
     '<label id="gTplL">' + esc(t('gTpl')) + '<select id="gTpl"></select></label>' +
     '<div class="mut">' + esc(t('gNote')) + '</div><div class="err" id="gErr"></div>' +
     '<div class="acts"><button id="gNo">' + esc(t('cancel')) + '</button><button class="pri" id="gGo">' + esc(t('start')) + '</button></div>');
   $('#gNo').onclick = closeDlg;
   const who = $('#gWho');
-  if (who) who.onchange = () => { const nx = !!who.value; for (const id of ['gNameL', 'gDirL', 'gTplL']) $('#' + id).style.display = nx ? 'none' : ''; };
+  if (who) who.onchange = () => { const nx = !!who.value; for (const id of ['gNameL', 'gDirL', 'gTplL', 'gSug']) $('#' + id).style.display = nx ? 'none' : ''; };
+  // the general manager's proposal: a crew type from the goal's words and the price of a typical plan
+  let touched = false, sugT = 0, sugN = 0;
+  $('#gTpl').onchange = () => { touched = true; };
+  $('#gGoal').oninput = () => { clearTimeout(sugT); sugT = setTimeout(propose, 450); };
+  async function propose() {
+    const goal = $('#gGoal').value.trim(), box = $('#gSug'), n = ++sugN;
+    if (goal.length < 8) { box.textContent = ''; return; }
+    try {
+      const s = await fetch('/api/crew/suggest?lang=' + LANG + '&goal=' + encodeURIComponent(goal.slice(0, 2000))).then(r => r.json());
+      if (n !== sugN || !s.template) return;
+      if (!touched && [...$('#gTpl').options].some(o => o.value === s.template)) $('#gTpl').value = s.template;
+      box.innerHTML = '<b>' + esc(t('sugLead').replace('%s', STAFF.gm.nameEl.textContent)) + ':</b> ' + esc(s.title) + (s.word ? ' <span class="mut">(' + esc(t('sugWhy').replace('%s', s.word)) + ')</span>' : '') +
+        '<br>' + esc(s.team.join(', ')) + '<br>' + esc(s.estimate ? t('sugPlan') + ': ' + costText(s.estimate) : t('sugNoCost'));
+    } catch { /* the proposal is a convenience: the dialog works without it */ }
+  }
   try {
     const [dirs, cat] = await Promise.all([fetch('/api/dirs').then(r => r.json()), fetch('/api/crew/catalog?lang=' + LANG).then(r => r.json())]);
     $('#gDirs').innerHTML = (dirs.dirs || []).map(d => '<option value="' + esc(d) + '">').join('');

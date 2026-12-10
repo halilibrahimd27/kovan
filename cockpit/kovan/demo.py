@@ -577,7 +577,8 @@ def build_crews(claude_home, now, m):
     milestones = crew_milestones(now, m)
     for i, ms in enumerate(milestones[:2]):
         ms['usage'] = {'turns': 6 + i, 'in': 60, 'out': 9800 + 2300 * i, 'cache_read': 410000 + 90000 * i,
-                       'cache_write': 52000, 'ms': (14 + 5 * i) * 60000, 'week_from': 58 + i, 'week_to': 59 + i}
+                       'cache_write': 52000, 'ms': (14 + 5 * i) * 60000, 'week_from': 58 + 2 * i, 'week_to': 60 + 2 * i,
+                       'five_used': 21 + 8 * i}
         ms['coverage'] = {'reviewer': {'prod': 100 - 8 * i, 'test': 90, 'prod_files': (3, 3), 'test_files': (2, 2)},
                           'security': {'prod': 64 + 24 * i, 'test': None, 'prod_files': (2 + i, 3), 'test_files': (0, 2)}}
     milestones[0]['commit_notes'] = {'security': 'Security auditor:\n- [low] parse.py:88: very long lines are split with '

@@ -18,6 +18,7 @@ import os
 import re
 import shlex
 import secrets
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -217,6 +218,60 @@ def catalog(lang):
     templates = [{'key': k, 'title': pick(t['title'], lang), 'about': pick(t['about'], lang), 'team': t['team'],
                   'tester': t['tester'], 'needs_code': bool(t.get('needs_code'))} for k, t in TEMPLATES.items()]
     return {'presets': presets, 'templates': templates}
+
+
+# ============================================================================ the general manager's proposal
+# For a new goal kovan proposes a crew template from the goal's words, and it prices a plan from the milestones crews
+# have finished: each one's share of a 5-hour window (five_used) and the points it moved the weekly window.
+HINTS = (
+    ('audit', ('audit', 'denetle', 'denetim', 'vulnerab', 'zafiyet', 'pentest', 'güvenlik açı', 'security review',
+               'güvenlik incele')),
+    ('bugfix', ('bug', 'fix', 'hata', 'düzelt', 'crash', 'çök', 'regression', 'broken', 'bozu', 'arıza')),
+    ('secure', ('secur', 'güvenli', 'authent', 'authoriz', 'oauth', 'login', 'sign in', 'kimlik doğrula', 'yetki',
+                'parola', 'password', 'şifre', 'payment', 'ödeme', 'kişisel veri', 'personal data')),
+)
+TYPICAL_MILESTONES = {'feature': 5, 'secure': 5, 'bugfix': 2, 'audit': 4}
+OWN_HISTORY = 3         # finished milestones a crew needs before its own costs price its plan
+
+
+def suggest_template(goal):
+    """(template key, the word that decided it) for a goal; ('feature', '') when no word does. Words match at the start
+    of a word, in English and Turkish lower case (I as ı and as i)."""
+    text = str(goal or '')[:6000]
+    text = text.lower() + '\n' + text.replace('I', 'ı').replace('İ', 'i').lower()
+    for key, words in HINTS:
+        for w in words:
+            if re.search(r'(?<!\w)' + re.escape(w), text):
+                return key, w
+    return 'feature', ''
+
+
+def milestone_costs(crews):
+    """([5-hour window percent], [weekly points]) of every finished milestone of these crews."""
+    five, week = [], []
+    for c in crews:
+        for m in (c.get('plan') or {}).get('milestones') or []:
+            u = m.get('usage') or {}
+            if m.get('status') != 'done':
+                continue
+            if u.get('five_used') is not None:
+                five.append(u['five_used'])
+            if u.get('week_from') is not None and u.get('week_to') is not None:
+                week.append(max(0, u['week_to'] - u['week_from']))
+    return five, week
+
+
+def price(costs, milestones):
+    """What `milestones` milestones are likely to cost, from the medians of `costs`; None without history."""
+    five, week = costs
+    if not five or not milestones:
+        return None
+    per = statistics.median(five)
+    out = {'milestones': milestones, 'per_milestone': int(round(per)), 'windows': round(milestones * per / 100.0, 1),
+           'basis': len(five)}
+    if week:
+        out['week'] = int(round(milestones * statistics.median(week)))
+    return out
 
 
 def team_role(crew, key):
@@ -1332,7 +1387,7 @@ class Crews:
                 'turn': {k: (crew.get('wait') or {}).get(k) for k in ('role', 'step', 'sent_at')} if crew.get('wait') else None,
                 'earlier': [{'goal': server.clip(x.get('goal') or '', 200), 'ended_at': x.get('ended_at'),
                              'branch': (x.get('git') or {}).get('branch')} for x in crew.get('earlier') or []],
-                'usage': self.usage_view(crew)}
+                'usage': self.usage_view(crew), 'estimate': self.estimate(crew)}
 
     def usage_view(self, crew):
         """What the crew has used so far: per role, planning, and the account's usage windows now."""
@@ -1354,6 +1409,31 @@ class Crews:
                     'carried': carried_count(crew),
                     'wait': {k: v for k, v in (crew.get('wait') or {}).items() if k != 'prompt'} or None})
         return out
+
+    def estimate(self, crew):
+        """The price of the milestones a crew still has: from its own finished milestones once it has OWN_HISTORY of
+        them, otherwise from every crew's."""
+        left = sum(1 for m in (crew.get('plan') or {}).get('milestones') or [] if m.get('status') not in ('done', 'skipped'))
+        if not left:
+            return None
+        own = milestone_costs([crew])
+        out = price(own if len(own[0]) >= OWN_HISTORY else milestone_costs(self.items.values()), left)
+        if out:
+            out['own'] = len(own[0]) >= OWN_HISTORY
+        return out
+
+    def suggest(self, goal, lang='en'):
+        """The general manager's proposal for a new goal: a template, the crew it brings and a price for a typical
+        plan of that template."""
+        key, word = suggest_template(goal)
+        tpl = TEMPLATES[key]
+        roles = ['planner', 'developer', 'reviewer'] + (['tester'] if tpl['tester'] else [])
+        team = [TR_ROLE.get(TITLES[r], TITLES[r]) if lang == 'tr' else TITLES[r] for r in roles]
+        team += [pick(ROLE_PRESETS[k]['title'], lang) for k in tpl['team']]
+        with self.lock:
+            cost = price(milestone_costs(self.items.values()), TYPICAL_MILESTONES[key])
+        return {'template': key, 'word': word, 'title': pick(tpl['title'], lang), 'tester': tpl['tester'], 'team': team,
+                'estimate': cost}
 
     def list(self):
         with self.lock:

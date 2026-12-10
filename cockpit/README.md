@@ -437,6 +437,16 @@ their model, task, tokens and turns; type a note there and it reaches that role 
 starts a new crew (name, goal, folder, template) or gives a finished crew its next goal; the detailed options stay
 in the control room. The light follows your clock, from morning sun to the lamps at night.
 
+As you type the goal, the general manager proposes the crew: a template picked from the goal's words (*fix*, *hata*
+→ bug fix; *audit*, *denetim* → security audit; *login*, *yetki*, *ödeme* → secure feature; otherwise a feature crew),
+the roles it brings and what a typical plan of that template costs. When the Planner's plan waits for your approval,
+the decision card prices that plan: *6 milestones ≈ 2.0 five-hour windows, about 18% of the week (from 7 finished
+milestones of this crew)*. Prices come from the milestones crews have finished, their share of a five-hour window and
+the points they moved the weekly window, as medians; a crew's own milestones decide once it has three, before that
+every crew's do. The windows are the account's, so other sessions running at the same time count too: read the price
+as a rough upper bound, and the basis tells you how much history it stands on. The control room shows the same line
+under the plan, and `/api/crew/suggest?goal=` answers with the proposal.
+
 Names are yours to change: click a name on a card to rename that person, and ⚙ sets your own name, your character's
 hair and the cat's name (she is called Mır Mır until you decide otherwise). A character's name and look come from one
 choice, so a woman gets a woman's name and a man a man's; type a name kovan knows, such as Fatma or Mehmet, and the

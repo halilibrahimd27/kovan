@@ -1863,6 +1863,10 @@ class Handler(BaseHTTPRequestHandler):
                 data = {'entries': self.swarm().board(arg('project'), arg('all') == '1')}
             elif u.path == '/api/session':
                 data = STORE.session(valid_sid(arg('id')), arg('revision'))
+            elif u.path == '/api/crew/suggest':
+                if not CREWS:
+                    raise KovanError('crews are not available')
+                data = CREWS.suggest(arg('goal')[:6000], arg('lang'))
             elif u.path == '/api/crew/catalog':
                 from .crew import catalog
                 data = dict(catalog(arg('lang')), saved=SETTINGS.roles() if SETTINGS else [])

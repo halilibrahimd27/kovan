@@ -866,6 +866,7 @@ const TR={
   'The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)':'Kâşif her kilometre taşından önce Geliştiriciye özet hazırlar (projeyi daha ucuz bir model okur; Geliştirici ona arama da yaptırabilir)',
   'Scout model':'Kâşif modeli','Scout':'Kâşif','brief':'taş özeti','reads the project and briefs the Developer (cheaper model)':'projeyi okur, Geliştiriciye özet hazırlar (daha ucuz model)',
   'Remind a role inside its turn when it reads one thing per request (every request sends its whole context again)':'Bir rol her istekte tek şey okuyorsa turun içinde hatırlat (her istek bütün bağlamı yeniden gönderir)','batching reminder':'toplu okuma hatırlatması',
+  'Estimated cost':'Tahmini bütçe',
   'Context ceiling and scout':'Bağlam tavanı ve kâşif','before every milestone':'her kilometre taşından önce','off':'kapalı','summarised at':'şu boyutta özetlenir:',
   'always ask you, even when allowed above; with Trusted they are refused':'yukarıda izinli olsa bile sana sorulur; Güvenilir kipte reddedilir',
   'Advisor brief':'Danışmanın görevi','what it should check; optional':'neye bakacağı; isteğe bağlı',
@@ -1928,7 +1929,7 @@ function needHTML(c,d,compact){
   let h='';
   if(c.phase==='plan_review'&&d.plan){const p=d.plan;
     h+='<div class="card-ask need"><div class="ask-title">⬢ The Planner proposes a plan — approve it to start building</div>'+(p.summary?'<p>'+inl(p.summary)+'</p>':'')+
-      '<div class="kv">'+(p.stack?'<span>Stack</span><b>'+esc(p.stack)+'</b>':'')+'<span>Check</span><b>'+(c.options.check||p.check_command?'<code>'+esc(c.options.check||p.check_command)+'</code>':'none — only the Reviewer gates milestones')+'</b></div>'+
+      '<div class="kv">'+(p.stack?'<span>Stack</span><b>'+esc(p.stack)+'</b>':'')+(c.estimate?'<span>Estimated cost</span><b class="no-i18n">'+esc(costText(c.estimate))+'</b>':'')+'<span>Check</span><b>'+(c.options.check||p.check_command?'<code>'+esc(c.options.check||p.check_command)+'</code>':'none — only the Reviewer gates milestones')+'</b></div>'+
       '<ol class="plan-ms no-i18n">'+p.milestones.map(m=>'<li><b>'+esc(m.title)+'</b>'+(m.goal?'<div>'+inl(m.goal)+'</div>':'')+(m.acceptance&&m.acceptance.length?'<ul>'+m.acceptance.map(a=>'<li>'+inl(a)+'</li>').join('')+'</ul>':'')+'</li>').join('')+'</ol>'+
       '<textarea data-feedback placeholder="Want changes? Describe them and press Revise."></textarea><div class="ask-actions"><button class="btn" data-crew-act="revise" data-id="'+c.id+'">Revise</button><button class="btn danger" data-crew-act="stop" data-id="'+c.id+'">Stop</button><button class="btn primary" data-crew-act="approve" data-id="'+c.id+'">Approve plan</button></div></div>';}
   if(c.phase==='choosing'){const ideas=d.ideas||[];
@@ -2006,6 +2007,12 @@ function usageHTML(c){const u=c.usage||{},roles=Object.entries(u.roles||{}),pl=u
   return '<h2 class="section">Usage</h2><div class="box usage"><table><thead><tr><th>Role</th><th>Turns</th><th>Output</th><th>Cache read</th><th>Context</th><th>Time</th><th title="'+esc(tt('Approximate share of what this crew used of your limits: output weighs most, cache reads least.'))+'">Share</th></tr></thead><tbody>'+
     roles.map(([k,r])=>row(esc(roleName(k)),r,(u.context||{})[k])).join('')+'</tbody><tfoot>'+row(tt('Total'),sum,null)+'</tfoot></table>'+
     '<div class="note">'+(pl.turns?esc(tt('Planning'))+': '+tok(pl.out||0)+' '+esc(tt('output'))+' · ':'')+esc(String(u.sessions||0))+' '+esc(tt('sessions'))+(week?' · '+esc(week):'')+'<br>'+esc(tt('Context is the size of a role’s last request; fresh sessions keep it small. Cache reads count far less toward the limits than new input.'))+'</div></div>';}
+// What a plan is likely to cost (crew.price): "6 milestones ≈ 2.0 five-hour windows, about 18% of the week (…)"
+function costText(e){const tr=LANG==='tr',n=e.milestones,pct=n*e.per_milestone,w=String(e.windows);
+  const win=e.windows>=1?(tr?'≈ '+w.replace('.',',')+' adet 5 saatlik pencere':'≈ '+w+' five-hour windows'):(tr?'5 saatlik pencereden ≈ %'+pct:'≈ '+pct+'% of a five-hour window');
+  const wk=e.week!=null?(tr?', haftalık limitten ≈ %'+e.week:', about '+e.week+'% of the week'):'';
+  const basis=tr?' ('+(e.own?'bu ekibin':'ekiplerin')+' biten '+e.basis+' taşına göre)':' (from '+e.basis+' finished milestone'+(e.basis===1?'':'s')+(e.own?' of this crew':'')+')';
+  return (tr?n+' taş ':n+' milestone'+(n===1?' ':'s '))+win+wk+basis;}
 function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows=[];
   const roles=Object.keys(Object.assign({},m,ef));if(roles.length)rows.push(['Models',roles.map(k=>esc(roleName(k))+': <code>'+esc([m[k]||tt('default'),ef[k]].filter(Boolean).join(' · '))+'</code>').join('<br>'),1]);
   rows.push(['Fresh sessions',o.fresh?'every milestone':'no']);

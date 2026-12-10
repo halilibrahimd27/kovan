@@ -315,7 +315,8 @@ class HttpTests(unittest.TestCase):
     def test_office_name_lists_never_share_a_name_across_genders(self):
         # a name decides the character's look, so no name may sit in both lists
         import re
-        html = open(os.path.join(os.path.dirname(server.__file__), 'static', 'office.html'), encoding='utf-8').read()
+        with open(os.path.join(os.path.dirname(server.__file__), 'static', 'office.html'), encoding='utf-8') as f:
+            html = f.read()
         lists = {}
         for block in ('NAMES', 'KNOWN'):
             body = re.search(r'const %s = \{(.*?)\n\};' % block, html, re.S).group(1)
@@ -327,6 +328,15 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(set(lists['f']) & set(lists['m']), set())
         self.assertEqual(len(lists['f']), len(set(lists['f'])))
         self.assertEqual(len(lists['m']), len(set(lists['m'])))
+
+    def test_the_general_manager_proposes_a_crew_and_prices_the_work(self):
+        status, s = self.get_json('/api/crew/suggest?lang=en&goal=' + 'Fix%20the%20crash%20on%20empty%20input')
+        self.assertEqual(status, 200)
+        self.assertEqual((s['template'], s['word']), ('bugfix', 'fix'))
+        self.assertEqual(s['estimate']['milestones'], 2)              # a typical bug fix, priced from the demo's milestones
+        self.assertGreater(s['estimate']['basis'], 0)
+        crews = {c['name']: c for c in self.get_json('/api/state')[1]['crews']}
+        self.assertGreater(crews['tablefmt']['estimate']['milestones'], 0)   # what the building crew has left
 
     def test_summary_names_the_role_whose_turn_is_running(self):
         crews = {c['name']: c for c in self.get_json('/api/state')[1]['crews']}
