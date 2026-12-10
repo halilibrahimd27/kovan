@@ -625,7 +625,8 @@ def note_schedule(crew):
     """The notes that still wait, each with when it goes out — the rules of Crews.pending_notes and Crews.clean:
     next: with the next task of its role (or of any role); milestone: once that milestone is current; planning: with
     the Planner's planning turn; replan: in a Planner turn after the milestone, even a clean one; next_goal: when the
-    Planner plans the next goal; never: no turn will take it (its milestone is gone, or its role has no turn)."""
+    Planner plans the next goal; never: no turn will take it (its milestone is gone or finished, or its role has no
+    turn)."""
     plan = (crew.get('plan') or {}).get('milestones') or []
     ids = [m['id'] for m in plan]
     i = crew.get('current') or 0
@@ -641,6 +642,8 @@ def note_schedule(crew):
                 'number': at + 1 if at is not None else None, 'title': plan[at]['title'] if at is not None else None}
         if ms and ms not in ids:
             when, why = 'never', 'gone'
+        elif ms and ms != current and plan[at]['status'] in ('done', 'skipped'):
+            when, why = 'never', 'past'
         elif role == 'tester' and not crew['options'].get('tester') or role == 'ideator' and plan:
             when, why = 'never', 'role'
         elif role == 'planner':

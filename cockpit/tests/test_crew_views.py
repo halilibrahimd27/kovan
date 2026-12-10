@@ -40,6 +40,7 @@ class NoteScheduleTests(unittest.TestCase):
                  {'ts': 7, 'text': 'tester', 'role': 'tester', 'delivered': False},
                  {'ts': 8, 'text': 'planner at 3', 'role': 'planner', 'milestone': 'm3', 'delivered': False},
                  {'ts': 9, 'text': 'sent', 'role': None, 'delivered': True},
+                 {'ts': 11, 'text': 'too late', 'role': 'tester', 'milestone': 'm1', 'delivered': False},
                  {'ts': 10, 'text': 'expired', 'role': None, 'delivered': False, 'expired': True}]
         c = a_crew([ms(1, 'done'), ms(2, 'active'), ms(3)], current=1, notes=notes)
         self.assertEqual(self.when(c), [
@@ -50,7 +51,8 @@ class NoteScheduleTests(unittest.TestCase):
             ('planner at 2', 'replan', None, 2),
             ('gone', 'never', 'gone', None),          # its milestone left the plan
             ('tester', 'never', 'role', 2),           # this crew has no Tester
-            ('planner at 3', 'never', 'last', 3)])    # no Planner turn follows the last milestone
+            ('planner at 3', 'never', 'last', 3),     # no Planner turn follows the last milestone
+            ('too late', 'never', 'past', 1)])        # its milestone is finished
 
     def test_planner_notes_before_the_plan_and_after_the_last_milestone(self):
         note = {'ts': 1, 'text': 'p', 'role': 'planner', 'delivered': False}
