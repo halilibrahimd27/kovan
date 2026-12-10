@@ -623,7 +623,7 @@ a.btn,a.btn:visited{color:var(--text);text-decoration:none;display:inline-flex;a
 .notes-q{display:flex;flex-direction:column}
 .nq{padding:9px 12px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
 .nq:last-child{border-bottom:0}
-.nq-to{font-size:11.5px;font-weight:650;color:var(--c)}.nq-to time{font-weight:400;color:var(--faint);margin-left:6px}
+.nq-to{font-size:11.5px;font-weight:650;color:var(--c)}.nq-to .rel{font-weight:400;color:var(--faint);margin-left:4px}
 .nq-txt{grid-column:1/-1;font-size:13px;overflow-wrap:anywhere}
 .nq-when{grid-column:1/-1;font-size:11.5px;color:var(--faint)}.nq-when.never{color:var(--wait)}
 .nq .link{font-size:11.5px;align-self:start}
@@ -2053,7 +2053,7 @@ function timeStripHTML(c){
     (n.why?'<span class="muted">—</span><span>'+esc(n.why)+'</span>':'')+
     (n.end&&n.end[1]<t1&&n.cls==='busy'?'<span class="muted">·</span><span>until the working hours end</span><b class="no-i18n">'+esc(fmtShort(n.end[1]))+'</b>':'')+
     (n.resume?'<button class="btn small" data-crew-act="resume" data-id="'+c.id+'">'+esc(n.resume)+'</button>':'')+'</div>';
-  return '<div class="tstrip">'+head+'<div class="ts-lanes">'+lanes+'</div><div class="ts-bar">'+bar+'<div class="ts-now" title="'+esc(tt('now'))+'"></div></div><div class="ts-ticks">'+ticks+'</div>'+
+  return '<div class="tstrip">'+head+(lanes?'<div class="ts-lanes">'+lanes+'</div>':'<div style="height:8px"></div>')+'<div class="ts-bar">'+bar+'<div class="ts-now" title="'+esc(tt('now'))+'"></div></div><div class="ts-ticks">'+ticks+'</div>'+
     '<div class="ts-foot">'+meter('5h',u.five,o.quota_pause,'five')+meter(LANG==='tr'?'Hafta':'Week',u.week,o.weekly_pause||95,'week')+
     '<span class="legend">'+(h?'<i class="sw on"></i><span>working hours</span>':'<i class="sw on"></i><span>no working hours: any time</span>')+(c.phase==='paused'&&c.resume_at?' · <i class="sw pause"></i><span>paused</span>':'')+'</span></div></div>';}
 
@@ -2080,7 +2080,7 @@ function noteWhen(n){const tr=LANG==='tr',r=n.role?roleName(n.role):'',m=n.numbe
   if(n.when==='milestone')return n.role?(tr?m+' sıradayken, '+r+' görev aldığında':'When '+m+' is current and the '+r+' gets a task'):(tr?m+' sıradayken, herhangi bir rolün sıradaki göreviyle':'When '+m+' is current, with the next task of any role');
   return n.role?(tr?r+' rolünün sıradaki göreviyle':'With the '+r+'’s next task'):(tr?'Herhangi bir rolün sıradaki göreviyle':'With the next task of any role');}
 function notesHTML(c,d){const ns=d.pending_notes||[];if(!ns.length)return'';const fin=c.phase==='stopped';
-  return '<h2 class="section">Waiting notes · '+ns.length+'</h2><div class="box notes-q">'+ns.map(n=>'<div class="nq"><span class="nq-to no-i18n" style="--c:'+(n.role?roleColor(n.role):'var(--accent)')+'">→ '+esc(n.role?roleName(n.role):(LANG==='tr'?'Herkes':'Everyone'))+relSpan(n.ts,'short').replace('<span class="rel"','<time class="rel"').replace(/<\/span>$/,'</time>')+'</span>'+
+  return '<h2 class="section">Waiting notes · '+ns.length+'</h2><div class="box notes-q">'+ns.map(n=>'<div class="nq"><span class="nq-to no-i18n" style="--c:'+(n.role?roleColor(n.role):'var(--accent)')+'">→ '+esc(n.role?roleName(n.role):(LANG==='tr'?'Herkes':'Everyone'))+' '+relSpan(n.ts,'short')+'</span>'+
     (fin?'':'<button class="link" data-note-cancel="'+esc(n.ts)+'" data-index="'+esc(n.index)+'" data-id="'+c.id+'" title="'+esc(tt('Withdraw the note before any role gets it'))+'">Withdraw</button>')+
     '<div class="nq-txt no-i18n">'+inl(n.text)+'</div><div class="nq-when no-i18n'+(n.when==='never'?' never':'')+'">'+esc(noteWhen(n))+'</div></div>').join('')+'</div>';}
 
