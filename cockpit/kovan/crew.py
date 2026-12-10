@@ -164,6 +164,7 @@ TR_LINES = [
     (r'^The advisor leaves the next goal to you: ', 'Danışman sıradaki hedefi sana bırakıyor: '),
     (r'^The advisor could not pick the next goal: ', 'Danışman sıradaki hedefi seçemedi: '),
     (r'^(\d+) note\(s\) for a replaced milestone now wait for “(.+)”\.$', r'Değiştirilen taşın \1 notu artık “\2” taşını bekliyor.'),
+    (r'^Note withdrawn before it was delivered: “(.*)”$', r'Not iletilmeden geri çekildi: “\1”'),
     (r'^(.+) saw (\d+)% of the changed production lines \((\d+) of (\d+) files\)(?:, (\d+)% of the test lines)?\.$',
      lambda m: 'Kapsama — %s: değişen üretim satırları %%%s (%s/%s dosya)%s.' % (
          TR_ROLE.get(m.group(1), m.group(1)), m.group(2), m.group(3), m.group(4),
@@ -617,6 +618,94 @@ def carried_findings(crew, m):
             'keeps its open items (its issue or follow-up list; if it has none, a short FOLLOW-UPS.md), with where it '
             'will be handled — a later milestone or goal — unless this milestone fixes it or it no longer applies; say '
             'which in your summary:\n%s\n' % server.clip('\n\n'.join(parts), 8000))
+
+
+# ---- what the crew page shows next to the plan (read-only views: they never change the crew)
+def note_schedule(crew):
+    """The notes that still wait, each with when it goes out — the rules of Crews.pending_notes and Crews.clean:
+    next: with the next task of its role (or of any role); milestone: once that milestone is current; planning: with
+    the Planner's planning turn; replan: in a Planner turn after the milestone, even a clean one; next_goal: when the
+    Planner plans the next goal; never: no turn will take it (its milestone is gone, or its role has no turn)."""
+    plan = (crew.get('plan') or {}).get('milestones') or []
+    ids = [m['id'] for m in plan]
+    i = crew.get('current') or 0
+    current = plan[i]['id'] if 0 <= i < len(plan) else None
+    planning = not plan or crew.get('phase') in ('ideating', 'choosing', 'planning', 'plan_review')
+    out = []
+    for n in crew.get('notes') or []:
+        if n.get('delivered') or n.get('expired'):
+            continue
+        role, ms = n.get('role'), n.get('milestone')
+        at = ids.index(ms) if ms in ids else (i if not ms and current else None)
+        item = {'ts': n.get('ts'), 'text': n.get('text', ''), 'role': role, 'milestone': ms,
+                'number': at + 1 if at is not None else None, 'title': plan[at]['title'] if at is not None else None}
+        if ms and ms not in ids:
+            when, why = 'never', 'gone'
+        elif role == 'tester' and not crew['options'].get('tester') or role == 'ideator' and plan:
+            when, why = 'never', 'role'
+        elif role == 'planner':
+            later = at is not None and any(x['status'] == 'pending' for x in plan[at + 1:])
+            if planning and not ms:
+                when, why = 'planning', None
+            elif later:
+                when, why = 'replan', None
+            else:
+                when, why = ('next_goal', None) if not ms else ('never', 'last')
+        else:
+            when, why = ('milestone' if ms and ms != current else 'next'), None
+        item.update(when=when, why=why)
+        out.append(item)
+    return out
+
+
+def push_states(crew, retrying=False):
+    """Did each milestone's commit reach the server? One entry per milestone: pushed, unpushed (red: the commit is
+    only in the local branch), pushing (kovan is pushing it again), local (no push configured) or None (no commit).
+    A later push carries the earlier commits, so a failed push counts only until a later one succeeds."""
+    plan = (crew.get('plan') or {}).get('milestones') or []
+    o, g = crew.get('options') or {}, crew.get('git') or {}
+    expects = bool(g) or bool(o.get('push'))
+    out = [None] * len(plan)
+    i = crew.get('current') or 0
+    for k, m in enumerate(plan):
+        note = m.get('done_note') or ''
+        committed = m['status'] == 'done' and (m.get('commit') or m.get('commits')) and 'nothing to commit' not in note
+        if k == i and m['status'] != 'done' and g and o.get('ci') and (crew.get('step') == 'ci' or m.get('ci')):
+            out[k] = 'pushed'                                 # a CI crew pushes before it waits for the CI
+        elif k == i and crew.get('phase') == 'blocked' and str(crew.get('reason') or '').startswith('push failed'):
+            out[k] = 'unpushed'
+        elif not committed:
+            continue
+        elif not expects:
+            out[k] = 'local'
+        elif 'push failed' in note:
+            out[k] = 'unpushed'
+        else:
+            out[k] = 'pushed'
+    later = False                                         # walking back: a later successful push carried this one
+    for k in range(len(plan) - 1, -1, -1):
+        if out[k] == 'pushed':
+            later = True
+        elif out[k] == 'unpushed' and (later or (g and not g.get('unpushed') and not o.get('ci'))):
+            out[k] = 'pushed'                             # carried by a later push, or by kovan's retry at a pause
+        elif out[k] == 'unpushed' and retrying:
+            out[k] = 'pushing'
+    return out
+
+
+def carried_count(crew):
+    """How many non-blocking findings the earlier milestones leave to the closing one (see carried_findings)."""
+    ms = (crew.get('plan') or {}).get('milestones') or []
+    return sum(len(re.findall(r'(?m)^- \[', v)) for x in ms[:-1] if x.get('status') == 'done'
+               for v in (x.get('commit_notes') or {}).values())
+
+
+def live_alert(crew):
+    """The crew's alert while it still holds: a push alert ends when the commits reach the server."""
+    a = crew.get('alert')
+    if a and '-push-' in str(a.get('id')) and not (crew.get('git') or {}).get('unpushed'):
+        return None
+    return a
 
 
 def advisor_notes(crew, head):
@@ -1576,6 +1665,7 @@ class Crews:
                 'team': [{k: r.get(k) for k in ('key', 'title', 'stage', 'block_on', 'about', 'preset')} for r in crew.get('team') or []],
                 'created_at': crew['created_at'], 'updated_at': crew.get('updated_at'), 'busy': self.busy.get(crew['id']),
                 'last': last, 'pause_kind': crew.get('pause_kind'), 'resume_at': crew.get('resume_at'),
+                'alert': live_alert(crew), 'notes_waiting': len(note_schedule(crew)),
                 'earlier': [{'goal': server.clip(x.get('goal') or '', 200), 'ended_at': x.get('ended_at'),
                              'branch': (x.get('git') or {}).get('branch')} for x in crew.get('earlier') or []],
                 'usage': self.usage_view(crew)}
@@ -1587,6 +1677,8 @@ class Crews:
         return {'roles': u.get('roles') or {}, 'planning': u.get('planning') or {}, 'context': u.get('context') or {},
                 'week_start': u.get('week_start'), 'five_start': u.get('five_start'),
                 'week_now': (lim.get('seven_day') or {}).get('percent'), 'five_now': (lim.get('five_hour') or {}).get('percent'),
+                'week_reset': (lim.get('seven_day') or {}).get('resets_at'), 'five_reset': (lim.get('five_hour') or {}).get('resets_at'),
+                'seen': u.get('seen'),
                 'sessions': len(crew.get('past') or []) + len(crew.get('roles') or {})}
 
     def detail(self, crew):
@@ -1594,6 +1686,8 @@ class Crews:
         out.update({'plan': crew.get('plan'), 'ideas': crew.get('ideas') or [], 'board': crew.get('board') or [],
                     'team': crew.get('team') or [],
                     'notes': crew.get('notes') or [], 'theme': crew.get('theme') or '',
+                    'pending_notes': note_schedule(crew), 'pushes': push_states(crew, crew['id'] in self.retrying),
+                    'carried': carried_count(crew),
                     'wait': {k: v for k, v in (crew.get('wait') or {}).items() if k != 'prompt'} or None})
         return out
 
@@ -1841,6 +1935,23 @@ class Crews:
             self.trace(crew, 'action', by='you', action='note', role=role, milestone=milestone, feedback=text)
             self.say(crew, 'you', text, kind='note', to=role, milestone=milestone)
         return {'ok': True, 'delivered': note['delivered']}
+
+    def cancel_note(self, crew_id, ts):
+        """Withdraw a note that has not reached any role yet (identified by its time stamp)."""
+        if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+            raise server.KovanError('which note? (its ts)')
+        with self.lock:
+            crew = self.get(crew_id)
+            notes = crew.get('notes') or []
+            n = next((x for x in notes if x.get('ts') == ts and not x.get('delivered')), None)
+            if not n:
+                raise server.KovanError('no such waiting note — it may have been delivered already', 409)
+            notes.remove(n)
+            self.trace(crew, 'action', by='you', action='cancel_note', role=n.get('role'), milestone=n.get('milestone'),
+                       feedback=n.get('text'))
+            self.say(crew, 'you', 'Note withdrawn before it was delivered: “%s”' % server.clip(n.get('text', ''), 300),
+                     kind='decision', to=n.get('role'), milestone=n.get('milestone'))
+        return {'ok': True}
 
     # ---- orchestration
     def next_pending(self, crew):
