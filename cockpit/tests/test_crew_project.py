@@ -526,6 +526,15 @@ class BranchAndPushTests(CrewTestCase):
         with open(self.log) as f:
             self.assertEqual(f.read().split(), ['feature/m2'])
 
+    def test_the_goal_push_carries_the_waiting_commits_too(self):
+        push = '%s -c "import sys; open(%r, \'a\').write(sys.argv[1] + \'\\n\')" {branch}' % (PY, self.log)
+        c = self.new(pr=True, branch='feature/m2', push_command=push)
+        c['git'].update(unpushed=2, push_error='offline')
+        self.crews.do_pr(c, None)
+        self.assertEqual((c['git']['unpushed'], c['git']['push_error']), (0, None))
+        with open(self.log) as f:
+            self.assertEqual(f.read().split(), ['feature/m2'])
+
     def test_a_failing_push_command_is_reported(self):
         ok, err = ci.push(self.work, {'branch': 'b'}, '%s -c "import sys; print(\'hook: subject too long\'); sys.exit(1)"' % PY)
         self.assertEqual((ok, err), (False, 'hook: subject too long'))

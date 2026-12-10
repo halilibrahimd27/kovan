@@ -3102,6 +3102,9 @@ class Crews:
         kind = 'pull' if g['forge'] == 'github' else 'merge'
         command = crew['options'].get('push_command')
         ok, err = ci.push(crew['dir'], g, command)
+        if ok and g.get('unpushed'):
+            with self.lock:
+                g.update(unpushed=0, push_error=None)              # this push carried the waiting commits too
         said = None
         if command:
             # The push command only pushes. With a request command kovan opens the request too (once, now that the goal

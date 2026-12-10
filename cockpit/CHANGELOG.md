@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.13.0 — 2026-12-10
+
+**Engineering**
+- **Crew state rules, checked by simulation.** The crew's phases, steps and pause kinds now follow a written table
+  with an invariant checker (`check_invariants`). Simulated crews run for days on a fake clock: night shifts,
+  usage walls, a weekly pause, restarts, notes left while paused, failed pushes, and 200 seeded random runs. Every
+  test drive checks the invariants on every tick. The simulations found ten bugs, all now fixed:
+  - a pause or stop during a background step (commit, CI, advance) was undone when the step finished;
+  - a role could be sent a task while the crew was paused;
+  - a Planner note left during the last milestone was never delivered (it now gets a Planner turn);
+  - a stopped crew kept its pause;
+  - an advisor reading of a plan or a blocker was lost on restart;
+  - a waiting crew lost its reason after pause and resume;
+  - retry after a Planner escalation redid the finished milestone, and skip marked it skipped;
+  - actions (next goal, rename, retry feedback, more ideas) were lost on an immediate restart;
+  - a deleted crew came back with a later save.
+- **The boardroom gets its own file.** Each crew's boardroom is an append-only `<id>.board.jsonl` next to its
+  state. Crew files are written atomically with mode 0600, and existing crews move over on their first save.
+- **`kovan --doctor`.** A read-only check of the claude binary, the state folder, the holder socket, the PATH and
+  every crew's workspace, branch and command programs, including the PATH the running server uses. It exits
+  non-zero on problems.
+- **Crews check their commands.** At start, after a restart, at every resume and on the next goal, kovan looks up
+  (never runs) the programs a crew's commands start. A missing one gets one attention line and one notification.
+- **One PATH for every launcher.** A terminal, the macOS app, launchd and `env -i` all end up with the same PATH:
+  relative entries are dropped, and the login shell's entries and the usual tool folders are added. kovan logs it.
+  A push command that exits 127 says a program was not found.
+- **The goal's push carries waiting commits.** A successful push when a goal finishes now clears the count of
+  unpushed milestones, so no retry follows it.
+- **crew.py split.** The Turkish board text is now in `crew_text.py`, the role prompts in `prompts.py`, and the
+  auto-allow permission policy in `policy.py`. crew re-exports every name.
+
+**Research**
+- **Prompt versions in the trace.** `prompts.PROMPT_VERSION` is a digest of every charter, contract, role job and
+  template. Each role turn in the crew trace and each replay record carries it, with the digest of the exact task
+  text (`prompt_sha`).
+
+**Security**
+- **Optional role sandbox.** New crews can run their roles' shell commands in Claude Code's sandbox (`sandbox`,
+  `egress` domains; off by default). It is offered in the New crew form.
+- **Crew threat model.** SECURITY.md gains a crew threat model.
+
+**Design**
+- **Time strip.** The crew page shows the next 24 hours: working hours, the 5-hour and weekly windows with their
+  resets, and why and until when the crew pauses.
+- **Milestone badges.** Each milestone card shows whether its commit was pushed (red when not), how much each
+  reviewer saw, and the carried findings.
+- **Waiting notes.** Notes still waiting are listed with when each goes out, and can be withdrawn.
+- **"Needs you" inbox.** The Crews tab gains one inbox across crews that says who decides.
+- **Boardroom.** Long meetings open on their decisions. The table can collapse into a strip, and phones get a
+  single-column view.
+
 ## 0.12.2 — 2026-12-07
 
 - **Unpushed commits are pushed again.** A failed push leaves the commit in the local branch and the crew goes on,
