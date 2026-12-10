@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.24.0 — 2026-12-10
+
+**Only when needed, and models by the size of the work**
+- **New crew option `when_needed`** (on for new crews; off for crews created before): when a milestone changes
+  documentation only, the Tester and the gates sit it out (boardroom line, milestone log, a mark on the crew page).
+  Agent instruction files (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`), tool folders and `.txt` files never count as
+  documentation.
+- **New crew option `routing`** (same rule): the Planner sizes every milestone (small / normal / large); roles
+  without a model of their own run small milestones on `sonnet` and large ones on `opus`. Models you set and the
+  Planner are never routed; a small milestone that fails an attempt goes on at the default model.
+- Crews created before keep byte for byte the same prompts, the Planner's too.
+
 ## 0.23.0 — 2026-12-10
 
 **Roles on Codex**

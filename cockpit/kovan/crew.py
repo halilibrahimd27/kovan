@@ -73,6 +73,9 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                                             # created before it read the option as off: see structured)
                    'lean_tools': True,      # role sessions get only the tools their job needs and no MCP servers (crews
                                             # created before it read the option as off: see role_tools)
+                   'when_needed': True,     # the Tester and the gates sit out a change to documentation only (sits_out)
+                   'routing': True,         # the Planner sizes each milestone; roles without a model of their own get
+                                            # one by that size (routed_model). Both off for crews created before.
                    # security scans and the shift report (see run_scans and shift_report)
                    'scan_command': '',      # kovan runs it before the security gate; its report goes to that role
                    'scan_timeout': 1800,
@@ -87,7 +90,8 @@ COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'eg
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
-                    'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report'}
+                    'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report',
+                    'when_needed', 'routing'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -1380,7 +1384,63 @@ def clean_milestones(items):
                     'acceptance': [str(a).strip()[:2000] for a in (m.get('acceptance') or m.get('acceptance_criteria') or [])
                                    if str(a).strip()][:16],
                     'status': 'pending', 'attempts': 0, 'commit': None, 'log': []})
+        size = str(m.get('size') or '').strip().lower()
+        if size in SIZES:
+            out[-1]['size'] = size
     return out[:12]
+
+
+# ---- departments only when needed, models by the size of the work (Faz 2)
+SIZES = ('small', 'normal', 'large')
+ROUTE = {'small': 'sonnet', 'large': 'opus'}     # a normal milestone keeps the session's default model
+SIZE_NOTE = ('"size" is how much reasoning the milestone needs: "small" for routine, well-specified work (a rename, a '
+             'small endpoint, a config or documentation change), "large" for design-heavy or risky work (security, '
+             'concurrency, data migrations, a new architecture), "normal" otherwise. kovan picks the model of the '
+             'roles that have none of their own from it.')
+DOC_PATH = re.compile(r'\.(md|markdown|rst|adoc)$|(^|/)(LICENSE|NOTICE|AUTHORS|CHANGELOG|CONTRIBUTING)(\.[a-z]+)?$|'
+                      r'\.(png|jpe?g|gif|webp)$', re.I)
+# not documentation even though they look like it: instructions agents follow (a prompt-injection surface) and tool
+# configuration folders; .txt is left out on purpose (requirements.txt, CMakeLists.txt)
+NOT_DOC = re.compile(r'(^|/)(CLAUDE|AGENTS|GEMINI|SKILL)\.md$|(^|/)\.(claude|github|gitlab|cursor|codex|agents)/', re.I)
+
+
+def routed_model(crew, role):
+    """The model routing gives a role that has no model of its own: by the current milestone's size (small: sonnet,
+    large: opus, normal: the session default). Only for roles that start fresh every milestone, only on Claude Code;
+    a milestone that failed an attempt on the small model goes on at normal (size_up)."""
+    o = crew['options']
+    if not o.get('routing') or not o.get('fresh') or role in ('planner', 'ideator') or (o.get('models') or {}).get(role):
+        return None
+    plan = (crew.get('plan') or {}).get('milestones') or []
+    m = plan[crew['current']] if 0 <= crew.get('current', 0) < len(plan) else None
+    if not m:
+        return None
+    return ROUTE.get('normal' if m.get('size_up') else m.get('size'))
+
+
+def changed_paths(directory):
+    """Every path the work changed since the last commit (modified, added, deleted, renamed, untracked), or None."""
+    if not is_git_repo(directory):
+        return None
+    code, out, _ = git(directory, 'status', '--porcelain', '-z', '--untracked-files=all')
+    if code:
+        return None
+    paths, items = [], out.split('\0')
+    i = 0
+    while i < len(items):
+        entry = items[i]
+        if len(entry) > 3:
+            paths.append(entry[3:])
+            if entry[0] in 'RC':
+                i += 1                      # a rename's second field is the old path
+        i += 1
+    return paths
+
+
+def docs_only(crew):
+    """The changed paths when the change touches documentation only (None when code changed or nothing did)."""
+    paths = changed_paths(crew['dir'])
+    return paths if paths and all(DOC_PATH.search(p) and not NOT_DOC.search(p) for p in paths) else None
 
 
 # ============================================================================ the store
@@ -1930,7 +1990,7 @@ class Crews:
         mode = 'bypassPermissions' if crew['options']['policy'] == 'trusted' else 'acceptEdits'
         if provider == 'codex':
             return self.codex_session(crew, role, sid, model)
-        launch = {'model': model or None, 'effort': (o.get('efforts') or {}).get(role) or None,
+        launch = {'model': model or routed_model(crew, role) or None, 'effort': (o.get('efforts') or {}).get(role) or None,
                   'extra_args': role_launch_args(crew, role)}
         if sid:
             s = server.MANAGER.start(sid=sid, permission_mode=mode, **launch)
@@ -2539,6 +2599,11 @@ class Crews:
         if feedback and current:
             task += 'Your previous plan:\n%s\n\nThe operator asked for changes:\n%s\n\n' % (
                 milestones_text(current.get('milestones') or []), feedback)
+        if crew['options'].get('routing'):
+            return task + ('Plan the work. JSON shape: {"summary": "one paragraph", "stack": str, "check_command": '
+                           '"the command that proves the work, e.g. python3 -m pytest -q", "milestones": [{"title": str, '
+                           '"goal": "2-4 sentences", "acceptance": ["verifiable criterion", ...], '
+                           '"size": "small" | "normal" | "large"}]}\n' + SIZE_NOTE)
         return task + ('Plan the work. JSON shape: {"summary": "one paragraph", "stack": str, "check_command": '
                        '"the command that proves the work, e.g. python3 -m pytest -q", "milestones": [{"title": str, '
                        '"goal": "2-4 sentences", "acceptance": ["verifiable criterion", ...]}]}')
@@ -2953,13 +3018,17 @@ class Crews:
                     m['scout'] = 'due'
                 self.say(crew, 'kovan', 'Milestone %d/%d: **%s**' % (i + 1, len(plan), m['title']), kind='milestone',
                          to='developer', milestone=m['id'], save=False)
+                if routed_model(crew, 'developer'):
+                    self.say(crew, 'kovan', 'Routing: a %s milestone — roles without a model of their own use %s.' % (
+                        m['size'], routed_model(crew, 'developer')), kind='status', milestone=m['id'], save=False)
             if m.get('scout') in ('due', 'running'):
                 if self.off_hours(crew) or self.quota_exceeded(crew):
                     return
                 return self.run_background(crew, 'scout', self.do_scout, m)
             self.ask(crew, 'developer', 'develop', self.develop_task(crew, m, i + 1, len(plan)))
         elif step == 'test':
-            self.ask(crew, 'tester', 'test', self.test_task(crew, m, m.get('dev_summary', '')))
+            if not self.sits_out(crew, m, 'tester', step):
+                self.ask(crew, 'tester', 'test', self.test_task(crew, m, m.get('dev_summary', '')))
         elif step.startswith(('extra:', 'gate:')) and not team_role(crew, step.split(':', 1)[1]):
             crew['step'] = next_step(crew, step) if step in pipeline(crew) else 'commit'
             self.save(crew)
@@ -2997,6 +3066,44 @@ class Crews:
                 server.BUS.publish({'type': 'crew', 'id': crew['id']})
         threading.Thread(target=work, daemon=True, name='crew-' + name).start()
 
+    def sits_out(self, crew, m, key, step):
+        """A change to documentation only needs no Tester and no gate (option when_needed): the role is skipped, the
+        milestone goes on. Its log and the boardroom say so."""
+        if not crew['options'].get('when_needed'):
+            return False
+        paths = docs_only(crew)
+        if not paths:
+            return False
+        m['log'].append({'ts': now_ms(), 'who': key, 'result': 'skipped', 'text': 'documentation only'})
+        m.setdefault('sat_out', [])
+        if key not in m['sat_out']:
+            m['sat_out'].append(key)
+        crew['step'] = next_step(crew, step)
+        self.say(crew, 'kovan', '%s sits this one out: the change touches documentation only (%s).' % (
+            role_title(crew, key), ', '.join(paths[:5]) + (', …' if len(paths) > 5 else '')), kind='status',
+            to=step_role(crew['step']), milestone=m['id'])
+        return True
+
+    def reroute(self, crew, m):
+        """A small milestone failed an attempt: the roles routing put on the smaller model start the next attempt on
+        the session default (their new session reads the feedback in its task)."""
+        roles = crew.get('roles') or {}
+        moved = [r for r in list(roles) if routed_model(crew, r) == ROUTE['small']]
+        m['size_up'] = True
+        for role in moved:
+            sid = roles.pop(role)
+            crew.setdefault('primed', {}).pop(role, None)
+            crew.setdefault('past', []).append({'role': role, 'sid': sid, 'milestone': m['id']})
+            s = owned(sid)
+            if s and s.status != 'working':
+                try:
+                    s.release()
+                except server.KovanError:
+                    pass
+        if moved:
+            self.say(crew, 'kovan', 'Routing: the attempt failed on the smaller model; %s start again on the default '
+                     'model.' % ', '.join(role_title(crew, r) for r in moved), kind='status', milestone=m['id'], save=False)
+
     def fail_attempt(self, crew, m, who, feedback):
         m['attempts'] += 1
         m['log'].append({'ts': now_ms(), 'who': who, 'result': 'rejected', 'text': server.clip(feedback, 3000)})
@@ -3011,6 +3118,8 @@ class Crews:
             self.run_idle(crew, command=False)
         else:
             crew['step'] = 'develop'
+            if m.get('size') == 'small' and not m.get('size_up'):
+                self.reroute(crew, m)
             self.say(crew, who, 'Back to the Developer (attempt %d/%d).' % (m['attempts'] + 1, crew['options']['max_attempts']),
                      kind='handoff', to='developer', milestone=m['id'])
 
@@ -3149,6 +3258,8 @@ class Crews:
             role = team_role(crew, key)
             if tree and m.get('tree') and tree != m['tree']:
                 return self.changed_after_review(crew, m)
+            if self.sits_out(crew, m, key, crew['step']):
+                return
         scan = self.run_scans(crew, m, key, tree) if scans_for(crew, role) else None
         with self.lock:
             if crew['step'] != 'gate:' + key:

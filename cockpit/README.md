@@ -417,6 +417,24 @@ note, and the Planner hears what the Developer did not verify. In the boardroom 
 (*Evidence: 2/3 criteria · Ran: `make ci` → exit 0*); on the crew page each acceptance criterion shows its evidence.
 Compare the Tester's and the Reviewer's `trips` in the trace before and after to see what it saves.
 
+### Only when needed, and models by the size of the work
+
+Two settings keep a crew from spending its best model and every department on every milestone (both on for new
+crews; crews created before 0.24 keep running every role on its own model until you switch them on):
+
+- **Only when needed** (`when_needed`). When a milestone changes documentation only (Markdown, reStructuredText,
+  AsciiDoc, LICENSE/CHANGELOG-style files, images), the Tester and the gates (Security auditor, Performance
+  reviewer) sit it out: the boardroom says *Tester sits this one out: the change touches documentation only
+  (README.md)*, the milestone log records it, the crew page marks it. The Reviewer still reads every change.
+  Instructions agents follow (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`), tool folders (`.claude/`, `.github/`…) and
+  `.txt` files (`requirements.txt`) are never treated as documentation.
+- **Model routing** (`routing`, with fresh sessions). The Planner gives every milestone a size: *small* for routine,
+  well-specified work, *large* for design-heavy or risky work (security, concurrency, migrations), *normal*
+  otherwise. Roles that have no model of their own then run on `sonnet` for a small milestone and `opus` for a large
+  one; a normal one keeps the session default. A model you chose for a role is never changed, and the Planner is
+  never routed. When a small milestone fails an attempt, the roles routing put on the smaller model start the next
+  attempt on the default model. The crew page shows each milestone's size.
+
 ### Roles on Codex
 
 Every role runs on a coding-agent CLI, and the CLI is part of its model setting: in the crew's settings each role

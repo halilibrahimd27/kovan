@@ -14,7 +14,8 @@ OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar',
              'max_attempts': 'deneme sayısı', 'milestone_approval': 'kilometre taşı onayı', 'policy': 'izinler',
              'push_command': 'push komutu', 'request_command': 'istek komutu', 'auto_next': 'sıradaki hedef', 'trace': 'izleme kaydı', 'commit_trailer': 'commit imzası', 'advisor': 'danışman', 'start_at': 'başlama saati',
              'replan': 'yeniden planlama', 'approver': 'plan onayı', 'context_window': 'bağlam tavanı', 'scout': 'kâşif',
-             'scout_model': 'kâşif modeli', 'batch_nudge': 'toplu okuma hatırlatması', 'handoff': 'yapılandırılmış devir', 'lean_tools': 'yalın araçlar'}
+             'scout_model': 'kâşif modeli', 'batch_nudge': 'toplu okuma hatırlatması', 'handoff': 'yapılandırılmış devir', 'lean_tools': 'yalın araçlar',
+             'when_needed': 'yalnız gerektiğinde', 'routing': 'model yönlendirme'}
 
 
 def _role(m, group=1):
@@ -57,6 +58,14 @@ TR_LINES = [
     (r'^Settings changed: (.*)\.$', lambda m: 'Ayarlar değişti: %s.' % ', '.join(OPTION_TR.get(k, k) for k in m.group(1).split(', '))),
     (r'^Asking (.+) to review the plan before you approve it\.$', r'Planı onaylamadan önce \1 gözden geçiriyor.'),
     (r'^The advisor could not review the plan: ', 'Danışman planı gözden geçiremedi: '),
+    (r'^(.+?) sits this one out: the change touches documentation only \((.+)\)\.$',
+     lambda m: _role(m) + ' bu taşı atlıyor: değişiklik yalnız belgelere dokunuyor (%s).' % m.group(2)),
+    (r'^Routing: a (small|normal|large) milestone — roles without a model of their own use (\S+)\.$',
+     lambda m: 'Model yönlendirme: %s bir taş — kendi modeli seçilmemiş roller %s kullanıyor.' % (
+         {'small': 'küçük', 'normal': 'normal', 'large': 'büyük'}[m.group(1)], m.group(2))),
+    (r'^Routing: the attempt failed on the smaller model; (.+) start again on the default model\.$',
+     lambda m: 'Model yönlendirme: deneme küçük modelde geçmedi; %s varsayılan modelle yeniden başlıyor.' % ', '.join(
+         TR_ROLE.get(x, x) for x in m.group(1).split(', '))),
     (r'^New milestone, fresh sessions: (.+)\.$', lambda m: 'Yeni kilometre taşı, yeni oturumlar: %s.' % ', '.join(
         TR_ROLE.get(x, x) for x in m.group(1).split(', '))),
     (r'^Pushed (\S+)\. Open the merge request when you are ready: ', r'\1 push edildi. Hazır olduğunda merge request’i aç: '),
