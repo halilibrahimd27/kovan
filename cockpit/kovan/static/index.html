@@ -599,9 +599,9 @@ a.btn,a.btn:visited{color:var(--text);text-decoration:none;display:inline-flex;a
 .ts-head{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13.5px}
 .ts-head .ts-lead{font-weight:700}.ts-head .ts-lead.busy{color:var(--busy)}.ts-head .ts-lead.wait{color:var(--wait)}.ts-head .ts-lead.ask{color:var(--ask)}.ts-head .ts-lead.bad{color:var(--red)}
 .ts-head .btn{margin-left:auto}
-.ts-lanes{position:relative;height:34px;margin-top:6px}
+.ts-lanes{position:relative;margin-top:6px}
 .ts-lbl{position:absolute;font-size:11px;white-space:nowrap;color:var(--muted);transform:translateX(-50%);line-height:16px}
-.ts-lbl.l0{top:18px}.ts-lbl.l1{top:1px}.ts-lbl.right{transform:translateX(-100%)}.ts-lbl.left{transform:none}
+.ts-lbl.right{transform:translateX(-100%)}.ts-lbl.left{transform:none}
 .ts-lbl b{font-weight:650;color:var(--text)}
 .ts-bar{position:relative;height:14px;border-radius:7px;background:var(--panel2);overflow:hidden}
 .ts-on{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--busy) 30%,transparent)}
@@ -1043,7 +1043,7 @@ const TR={
   'The commit is only in the local branch; kovan pushes again when the crew pauses and when a shift starts.':'Commit yalnız yerel dalda; kovan ekip duraklayınca ve vardiya başlayınca yeniden push eder.',
   'No push configured: the commit stays in the local repository.':'Push ayarlı değil: commit yerel depoda kalır.','local commit':'yerel commit',
   'the commits are only in the local branch':'commit’ler yalnız yerel dalda','kovan pushes again when the crew pauses and when a shift starts.':'kovan ekip duraklayınca ve vardiya başlayınca yeniden push eder.',
-  'Withdraw':'Geri çek','Withdraw the note before any role gets it':'Not bir role ulaşmadan geri çek','Withdraw this note?':'Bu not geri çekilsin mi?',
+  'waiting note':'bekleyen not','Withdraw':'Geri çek','Withdraw the note before any role gets it':'Not bir role ulaşmadan geri çek','Withdraw this note?':'Bu not geri çekilsin mi?',
   'No role has received it yet. It leaves the queue; the boardroom keeps a line saying it was withdrawn.':'Henüz hiçbir rol almadı. Sıradan çıkar; toplantı odasında geri çekildiğini söyleyen bir satır kalır.',
   'Note withdrawn':'Not geri çekildi','Could not withdraw the note':'Not geri çekilemedi',
   'with the advisor or finished':'danışmanda ya da bitmiş','Continue to the next milestone':'Sonraki kilometre taşına geç','Blocked':'Takıldı',
@@ -1940,7 +1940,7 @@ function crewCard(c){const p=c.progress||{},cls=(PHASE[c.phase]||[])[1]||'';cons
     (c.phase==='paused'&&c.resume_at?'<div class="now"><span class="label">'+esc(tt(c.pause_kind==='scheduled'?'Starts':'Next turn'))+'</span><span class="t no-i18n">'+esc(fmtShort(c.resume_at)+(PAUSE_T[c.pause_kind]?' — '+tt(PAUSE_T[c.pause_kind]):''))+'</span></div>':'')+
     (c.git&&c.git.unpushed?'<div class="why" style="color:var(--red)">⚠ '+esc(tt(c.git.unpushed+' milestone'+(c.git.unpushed===1?'':'s')+' not pushed'))+'</div>':'')+
     (c.last?'<div class="block"><div class="bh"><span class="label">'+esc(roleName(c.last.speaker))+(c.last.to?' → '+esc(roleName(c.last.to)):'')+'</span>'+relSpan(c.last.ts)+'</div><p class="clamp c2 no-i18n">'+esc(plain(c.last.text))+'</p></div>':'')+
-    '<footer><span>'+esc(c.dir)+'</span><span><b>'+Object.keys(c.roles||{}).length+'</b> role sessions</span><button class="link" data-room="crew:'+c.id+'">Boardroom →</button></footer></article>';}
+    '<footer><span>'+esc(c.dir)+'</span><span><b>'+Object.keys(c.roles||{}).length+'</b> role sessions</span>'+(c.notes_waiting?'<span>'+plural(c.notes_waiting,'waiting note')+'</span>':'')+'<button class="link" data-room="crew:'+c.id+'">Boardroom →</button></footer></article>';}
 function msHTML(m,i,c,d){const cur=i===d.current&&c.phase!=='done';const st=m.status==='done'?'✓':m.status==='failed'?'!':m.status==='skipped'?'–':String(i+1);
   let pipe='';if(m.status==='active'||(cur&&['building','blocked','paused','milestone_review'].includes(c.phase))){const steps=crewSteps(c);const at=steps.findIndex(s=>s[0]===(d.step||'develop'));
     pipe='<div class="pipe">'+steps.map((s,j)=>'<span class="'+(j<at?'done':j===at?'now':'')+'">'+s[1]+'</span>').join('<i>›</i>')+(m.attempts?'<em>attempt '+(m.attempts+1)+' of '+c.options.max_attempts+'</em>':'')+'</div>';}
@@ -2046,16 +2046,21 @@ function timeStripHTML(c){
   if(u.five&&u.five.r)mark(u.five.r*1000,'5h window resets','var(--busy)');
   if(u.week&&u.week.r)mark(u.week.r*1000,'weekly window resets','#4f8fdc');
   if(n.end&&n.end[1]<t1&&c.phase!=='paused')mark(n.end[1],'working hours end','var(--muted)');
-  marks.sort((a,b)=>a.p-b.p);const last=[-99,-99];
-  const lanes=marks.map(m=>{const l=m.p-last[0]>=22?0:m.p-last[1]>=22?1:0;last[l]=m.p;const side=m.p>82?' right':m.p<10?' left':'';
-    return '<span class="ts-lbl l'+l+side+'" style="left:'+f1(m.p)+'%;color:'+m.col+'"><span>'+esc(tt(m.label))+'</span> <b class="no-i18n">'+esc(fmtShort(m.at))+'</b></span>';}).join('');
+  // labels above the bar, in up to three lanes so that none covers another (widths estimated from their length);
+  // lane 0 sits right above the bar
+  marks.sort((a,b)=>a.p-b.p);const W=Math.max(280,((($('#crews')||{}).clientWidth)||900)-36),ends=[-1e9,-1e9,-1e9];
+  marks.forEach(m=>{const w=100*((tt(m.label)+' '+fmtShort(m.at)).length*6.4+8)/W;let a=m.p-w/2;m.side='';
+    if(a<0){a=m.p;m.side=' left';}else if(m.p+w/2>100){a=m.p-w;m.side=' right';}
+    let l=ends.findIndex(e=>a>=e+1);if(l<0)l=ends.indexOf(Math.min(...ends));ends[l]=a+w;m.lane=l;});
+  const used=marks.length?Math.max(...marks.map(m=>m.lane))+1:0;
+  const lanes=marks.map(m=>'<span class="ts-lbl'+m.side+'" style="left:'+f1(m.p)+'%;top:'+((used-1-m.lane)*16)+'px;color:'+m.col+'"><span>'+esc(tt(m.label))+'</span> <b class="no-i18n">'+esc(fmtShort(m.at))+'</b></span>').join('');
   let ticks='';const d0=new Date(t0);d0.setMinutes(0,0,0);for(let k=1;k<=24;k++){const t=d0.getTime()+k*3600000;if(t>=t1)break;const hh=new Date(t).getHours();if(hh%3===0&&pos(t)>3&&pos(t)<97)ticks+='<span style="left:'+f1(pos(t))+'%">'+two(hh)+':00</span>';}
   const meter=(label,w,lim,key)=>{if(!w)return'';const p=w.p;return '<span title="'+esc(tt(key==='five'?'The 5-hour usage window':'The weekly usage window')+(w.old?' · '+tt('the crew’s last reading'):''))+'"><span>'+label+'</span> '+(p!=null?'<span class="bar"><i class="'+level(p)+'" style="width:'+Math.min(100,p)+'%"></i></span> <b class="no-i18n">'+pct(p)+'</b>':'<b>—</b>')+(lim?' · <span>pauses at</span> <span class="no-i18n">'+pct(lim)+'</span>':'')+(w.r?' · <span>resets</span> <span class="no-i18n">'+esc(fmtShort(w.r*1000))+'</span>':'')+'</span>';};
   const head='<div class="ts-head"><span class="ts-lead '+n.cls+'">'+esc(tt(n.lead))+'</span>'+(n.at?'<b class="no-i18n">'+esc(fmtShort(n.at))+'</b><span class="muted no-i18n">('+esc(until(n.at))+')</span>':'')+
     (n.why?'<span class="muted">—</span><span>'+esc(n.why)+'</span>':'')+
     (n.end&&n.end[1]<t1&&n.cls==='busy'?'<span class="muted">·</span><span>until the working hours end</span><b class="no-i18n">'+esc(fmtShort(n.end[1]))+'</b>':'')+
     (n.resume?'<button class="btn small" data-crew-act="resume" data-id="'+c.id+'">'+esc(n.resume)+'</button>':'')+'</div>';
-  return '<div class="tstrip">'+head+(lanes?'<div class="ts-lanes">'+lanes+'</div>':'<div style="height:8px"></div>')+'<div class="ts-bar">'+bar+'<div class="ts-now" title="'+esc(tt('now'))+'"></div></div><div class="ts-ticks">'+ticks+'</div>'+
+  return '<div class="tstrip">'+head+(lanes?'<div class="ts-lanes" style="height:'+(used*16+2)+'px">'+lanes+'</div>':'<div style="height:8px"></div>')+'<div class="ts-bar">'+bar+'<div class="ts-now" title="'+esc(tt('now'))+'"></div></div><div class="ts-ticks">'+ticks+'</div>'+
     '<div class="ts-foot">'+meter('5h',u.five,o.quota_pause,'five')+meter(LANG==='tr'?'Hafta':'Week',u.week,o.weekly_pause||95,'week')+
     '<span class="legend">'+(h?'<i class="sw on"></i><span>working hours</span>':'<i class="sw on"></i><span>no working hours: any time</span>')+(c.phase==='paused'&&c.resume_at?' · <i class="sw pause"></i><span>paused</span>':'')+'</span></div></div>';}
 
