@@ -77,6 +77,7 @@ TR_LINES = [
     (r'^(\d+) role turns so far', r'Şu ana kadar \1 rol turu'), (r'; 5-hour usage (\d+)%', r'; 5 saatlik kullanım %\1'),
     (r'; 7-day usage (\d+)%', r'; 7 günlük kullanım %\1'),
     (r'; this milestone about (\d+)% of a 5-hour window', r'; bu taş 5 saatlik pencerenin yaklaşık %\1 kadarını kullandı'),
+    (r'; (\d+) requests with tools, (\d+)% of them only reads', r'; araçlı \1 istek, yalnız okuma: %\2'),
     (r'^The scout reads the project and prepares the Developer’s brief\.$', 'Kâşif projeyi okuyup Geliştirici için taş özetini hazırlıyor.'),
     (r'^The scout could not prepare a brief \((.*)\); the Developer reads the project itself\.$',
      r'Kâşif özet hazırlayamadı (\1); Geliştirici projeyi kendisi okuyacak.'),

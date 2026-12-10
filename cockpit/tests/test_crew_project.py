@@ -902,6 +902,30 @@ class LeanCrewTests(CrewTestCase):
         self.assertEqual(c['plan']['milestones'][0]['usage']['five_used'], 26)
         self.assertTrue(any('this milestone about 26% of a 5-hour window' in b['text'] for b in c['board']))
 
+    def test_round_trips_go_to_the_usage_the_trace_and_the_finance_line(self):
+        c = self.new()
+        dev = self.to_developer(c, n=1)
+        dev.last_usage = {'in': 1, 'out': 100, 'cache_read': 9000, 'cache_write': 10, 'ms': 1, 'context': 9000}
+        dev.turn_trips = {'m1': [1, True], 'm2': [3, True], 'm3': [1, False], 'm4': [1, True]}
+        dev.reply(fenced({'status': 'done', 'summary': 'ok'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        rev = self.role(c, 'reviewer')
+        rev.last_usage = {'in': 1, 'out': 10, 'cache_read': 0, 'cache_write': 0, 'ms': 1}      # no trips: not measured
+        rev.reply(fenced({'verdict': 'approve', 'summary': 'ok', 'commit_message': 'feat: one'}))
+        self.drive(c, lambda c: c['phase'] == 'done')
+        roles = c['usage']['roles']
+        self.assertEqual({k: roles['developer'][k] for k in ('turns', 'measured', 'trips', 'read_trips', 'parallel_trips')},
+                         {'turns': 1, 'measured': 1, 'trips': 4, 'read_trips': 3, 'parallel_trips': 1})
+        self.assertNotIn('trips', roles['reviewer'])
+        self.assertEqual(c['plan']['milestones'][0]['usage']['trips'], 4)
+        self.assertTrue(any('4 requests with tools, 75% of them only reads' in b['text'] for b in c['board']))
+        with open(os.path.join(self.state, 'traces', c['id'] + '.jsonl')) as f:
+            turns = [json.loads(l) for l in f if '"turn"' in l]
+        dev_turn = next(t for t in turns if t['kind'] == 'turn' and t['role'] == 'developer')
+        self.assertEqual(dev_turn['trips'], {'trips': 4, 'tools': 6, 'read': 3, 'parallel': 1})
+        self.assertEqual(crew.localize({'options': {'lang': 'tr'}}, '2 role turns so far; 4 requests with tools, 75% of them only reads.'),
+                         'Şu ana kadar 2 rol turu; araçlı 4 istek, yalnız okuma: %75.')
+
     def test_turkish_lines(self):
         tr = {'options': {'lang': 'tr'}}
         for en, want in (('5 role turns so far; this milestone about 26% of a 5-hour window; 5-hour usage 36%.',

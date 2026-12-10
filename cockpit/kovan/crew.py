@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 
-from . import ci, doctor, server, trace
+from . import ci, doctor, economy, server, trace
 from .crew_text import (TR_ROLE, OPTION_TR, _role, TR_LINES, TR_REASONS, PREFLIGHT_TR, PREFLIGHT_REASONS,
     localize_preflight, localize_reason, localize, SEVERITY_TR)  # noqa: F401
 from .policy import (FILE_TOOLS, FREE_TOOLS, WEB_TOOLS, SECRET_FILE, SAFE_COMMAND, QUIET, BENIGN_TAILS, FORBIDDEN,
@@ -1778,7 +1778,7 @@ class Crews:
             return
         plan = (crew.get('plan') or {}).get('milestones') or []
         m = plan[crew['current']] if crew['phase'] == 'building' and 0 <= crew.get('current', 0) < len(plan) else None
-        self.add_usage(crew, role, u, m)
+        self.add_usage(crew, role, u, m, economy.trip_stats(getattr(s, 'turn_trips', None)))
 
     def mark_five(self, crew, m):
         """Where the 5-hour window stands as the milestone starts (finance reports the milestone's share)."""
@@ -1787,7 +1787,7 @@ class Crews:
         if w.get('percent') is not None:
             m.setdefault('usage', {}).update(five_last=w['percent'], five_reset=w.get('resets_at'), five_used=0)
 
-    def add_usage(self, crew, role, u, m):
+    def add_usage(self, crew, role, u, m, trips=None):
         usage = crew.setdefault('usage', {})
         rows = [usage.setdefault('roles', {}).setdefault(role, {})]
         rows.append(m.setdefault('usage', {}) if m is not None else usage.setdefault('planning', {}))
@@ -1795,6 +1795,10 @@ class Crews:
             row['turns'] = row.get('turns', 0) + 1
             for k in ('in', 'out', 'cache_read', 'cache_write', 'ms'):
                 row[k] = row.get(k, 0) + int(u.get(k) or 0)
+            if trips:       # requests with tool calls (economy.trip_stats); turns measured before 0.15 have none
+                row['measured'] = row.get('measured', 0) + 1
+                for k, key in (('trips', 'trips'), ('read', 'read_trips'), ('parallel', 'parallel_trips')):
+                    row[key] = row.get(key, 0) + int(trips.get(k) or 0)
         if u.get('context'):
             usage.setdefault('context', {})[role] = u['context']
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
@@ -1818,9 +1822,11 @@ class Crews:
     def finance_report(self, crew, m=None):
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None)
         parts = ['%d role turns so far' % crew['stats'].get('turns', 0)]
-        used = ((m or {}).get('usage') or {}).get('five_used')
-        if used is not None:
-            parts.append('this milestone about %d%% of a 5-hour window' % used)
+        mu = (m or {}).get('usage') or {}
+        if mu.get('five_used') is not None:
+            parts.append('this milestone about %d%% of a 5-hour window' % mu['five_used'])
+        if mu.get('trips'):
+            parts.append('%d requests with tools, %d%% of them only reads' % (mu['trips'], round(100 * mu.get('read_trips', 0) / mu['trips'])))
         if lim:
             for key, label in (('five_hour', '5-hour'), ('seven_day', '7-day')):
                 w = lim.get(key) or {}
@@ -2140,6 +2146,7 @@ class Crews:
                    model=getattr(s, 'model', None) or getattr(s, 'launch_model', None) or (o.get('models') or {}).get(wait['role']),
                    effort=getattr(s, 'launch_effort', None) or (o.get('efforts') or {}).get(wait['role']),
                    sent_at=int(wait['sent_at'] * 1000), usage=getattr(s, 'last_usage', None),
+                   trips=economy.trip_stats(getattr(s, 'turn_trips', None)),
                    meta=getattr(s, 'last_meta', None), retries=wait.get('retries', 0),
                    prompt_chars=len(wait.get('prompt') or ''), prompt_sha=prompt_sha(wait.get('prompt')),
                    prompts=PROMPT_VERSION, tree=m.get('tree') if m else None,

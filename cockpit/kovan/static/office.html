@@ -164,9 +164,14 @@ const TX = {
   aboutDeveloper: ['Kodu yazar.', 'Writes the code.'], aboutReviewer: ['Her taşı commit’ten önce inceler.', 'Reviews every milestone before the commit.'],
   aboutTester: ['Testleri yazar ve koşturur.', 'Writes and runs the tests.'], aboutIdeator: ['Proje fikirleri önerir.', 'Proposes project ideas.'],
   aboutDevops: ['Commit, push, CI ve birleştirme isteği onda.', 'Commits, pushes, CI and pull requests.'],
-  aboutFin: ['Kullanım pencerelerini izler; sınıra gelince ekibi molaya çıkarır.', 'Watches the usage windows; sends the crew on a break near the limit.'],
+  aboutFin: ['Kullanım pencerelerini izler, sınıra gelince ekibi molaya çıkarır; harcamanın hangi role ve kaç isteğe gittiğini söyler.', 'Watches the usage windows and sends the crew on a break near the limit; says which role the spending goes to and in how many requests.'],
   aboutMuh: ['Her rolün tur ve token kaydını tutar.', 'Keeps every role’s turns and tokens.'],
   aboutCat: ['Görevi: ofisi denetlemek. Bazen klavyelerin yanında, çoğu zaman koltukta uyur.', 'Job: inspecting the office. Sometimes by a keyboard, mostly asleep on the sofa.'],
+  econTop: ['En büyük pay', 'Largest share'], econTrips: ['istek/tur', 'requests/turn'], econRead: ['okuma', 'reads'],
+  econPar: ['paralel', 'parallel'], econNone: ['istek sayısı henüz ölçülmedi', 'requests not measured yet'],
+  econTip: ['Okumalar çoğunlukla tek tek yapılıyor; her istek bütün bağlamı yeniden gönderir. Roller okumalarını tek adımda toplamaya yönlendiriliyor; etkisi burada görünecek.',
+    'Reads mostly go one at a time, and every request sends the whole context again. Roles are asked to batch their reads; the effect shows here.'],
+  econWeighted: ['ağırlıklı token', 'weighted tokens'], econNoCrew: ['Henüz harcama yok.', 'Nothing spent yet.'],
   five: ['5 sa', '5h'], week: ['hafta', 'week'], noCrew: ['Henüz ekip yok: alttan “İş ver” ya da “Tanıtım”.', 'No crews yet: “Give a job” or “Tour” below.'],
   tourDone: ['Tanıtım bitti 🎉', 'Tour finished 🎉'], newJob: ['Yeni iş', 'New job'], doneSay: ['iş bitti, teslim ediyorum.', 'the job is done.'],
   planReady: ['plan hazır, onayına sunuyorum.', 'the plan is ready for your approval.'], needYou: ['ekip senin kararını bekliyor.', 'the crew needs your decision.'],
@@ -181,6 +186,12 @@ const V = (x, z, y = 0) => new THREE.Vector3(x, y, z);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n || 0));
 const hex = c => '#' + c.toString(16).padStart(6, '0');
+// tokens weighted by their price ratio (input 1, output 5, cache read 0.1, cache write 1.25): a proxy for the window share
+const weighted = u => (u.in || 0) + 5 * (u.out || 0) + 0.1 * (u.cache_read || 0) + 1.25 * (u.cache_write || 0);
+function spend(v) {
+  const roles = Object.entries((v.usage && v.usage.roles) || {}).map(([role, u]) => ({ role, u, w: weighted(u) })).sort((a, b) => b.w - a.w);
+  return { total: roles.reduce((t, r) => t + r.w, 0), roles };
+}
 const clip = (s, n) => { s = String(s || '').replace(/[`*_#>]+/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const Q = new URLSearchParams(location.search);
 let SPEED = +Q.get('speed') || 1;
@@ -940,7 +951,7 @@ function reconcile(snap) {
   for (const team of TEAMS.values()) {
     const u = (team.view.usage && team.view.usage.roles) || {};
     let sum = 0;
-    for (const [role, x] of Object.entries(u)) { const tok = (x.out || 0) + (x.in || 0) + (x.cache_write || 0); sum += tok; if (ledger.length < 9) ledger.push((nameFor(team.view.id + ':' + role) || role).slice(0, 7).padEnd(8) + String(x.turns || 0).padStart(3) + ' ' + fmt(tok).padStart(7)); }
+    for (const [role, x] of Object.entries(u)) { const tok = weighted(x); sum += tok; if (ledger.length < 9) ledger.push((nameFor(team.view.id + ':' + role) || role).slice(0, 7).padEnd(8) + String(x.turns || 0).padStart(3) + ' ' + fmt(tok).padStart(7)); }
     chart.push([hex(darker(team.pod.tint, 0.75)), sum]);
     plans.set(team.view.id, team.view.plan);
   }
@@ -1118,6 +1129,23 @@ function select(p) {
   sel = p || null; ring3.visible = !!sel; $('#card').style.display = sel ? 'block' : 'none';
   if (sel) { sel.el.classList.add('sel'); fillCard(); }
 }
+function spendRows(fin) {
+  const raw = (k, val) => '<div class="row"><span>' + esc(k) + '</span><b>' + esc(val) + '</b></div>';
+  let out = '', tip = false;
+  for (const team of TEAMS.values()) {
+    const v = team.view, sp = spend(v); if (!sp.total) continue;
+    if (!fin) { const turns = sp.roles.reduce((t, r) => t + (r.u.turns || 0), 0); out += raw(clip(v.name, 22), turns + ' ' + t('turns') + ' · ' + fmt(sp.total) + ' ' + t('econWeighted')); continue; }
+    const top = sp.roles[0], u = top.u;
+    out += raw(clip(v.name, 22), t('econTop') + ': ' + roleTitle(team, top.role) + ' %' + Math.round(100 * top.w / sp.total));
+    if (u.measured && u.trips) {
+      const read = Math.round(100 * (u.read_trips || 0) / u.trips), par = Math.round(100 * (u.parallel_trips || 0) / u.trips);
+      out += raw('', Math.round(u.trips / u.measured) + ' ' + t('econTrips') + ' · ' + t('econRead') + ' %' + read + ' · ' + t('econPar') + ' %' + par);
+      if (read >= 50 && par < 25) tip = true;
+    } else out += raw('', t('econNone'));
+  }
+  if (!out) return raw('', t('econNoCrew'));
+  return out + (tip ? '<div class="about">' + esc(t('econTip')) + '</div>' : '');
+}
 function nameKey(p) { return p.kind === 'cat' ? null : p === STAFF.boss ? null : p.team ? p.team.view.id + ':' + p.role : 'staff:' + p.id; }
 function fillCard() {
   const p = sel; if (!p) return;
@@ -1129,7 +1157,10 @@ function fillCard() {
     dot = hex(ROLE_SHIRT[p.role] || 0x6d7f99); role = roleTitle(p.team, p.role); about = p.info.about;
     rows = row('team', v.name) + row('model', ((v.options && v.options.models) || {})[p.role] || '—') + row('status', p.status) +
       row('task', v.current && v.current.title) + row('used', u.turns ? fmt((u.in || 0) + (u.out || 0) + (u.cache_write || 0)) + ' token · ' + u.turns + ' ' + t('turns') : '—');
-  } else { dot = hex(ROLE_SHIRT[p.id] || 0x8d8798); role = p.info.role; about = p.info.about; rows = row('status', p.status); }
+  } else {
+    dot = hex(ROLE_SHIRT[p.id] || 0x8d8798); role = p.info.role; about = p.info.about; rows = row('status', p.status);
+    if (p === STAFF.fin || p === STAFF.muh) rows += spendRows(p === STAFF.fin);
+  }
   $('#cDot').style.background = dot;
   if (document.activeElement !== $('#cName').querySelector('input')) $('#cName').textContent = p.kind === 'cat' ? catName() : p === STAFF.boss ? bossName() : p.nameEl.textContent;
   $('#cRole').textContent = role; $('#cRows').innerHTML = rows; $('#cAbout').textContent = about;

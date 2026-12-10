@@ -12,7 +12,9 @@ import json
 ECONOMY = ("\nWork economically: everything you read stays in your context and is paid for again on every later step. "
            "Find what you need with Grep or Glob and read only the relevant part of a large file (offset and limit); "
            "never re-read a file you already have; open only the documents your task needs; keep command output short "
-           "(tail, grep, quiet flags); keep explanations short.")
+           "(tail, grep, quiet flags); keep explanations short. Each tool call is one more request that sends your whole "
+           "context again: batch independent reads and searches into one step (parallel tool calls in one message, or "
+           "one shell command with several parts) instead of probing one range at a time.")
 
 
 SCAN_NOTE = ('Automated security scans kovan ran on this tree (`%s`, exit code %d). They are tools, not judgement: '

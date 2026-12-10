@@ -587,7 +587,8 @@ def build_crews(claude_home, now, m):
                   {'ts': int(now - 12 * m), 'text': 'The hook must also run on .mdx files.', 'role': 'developer',
                    'milestone': milestones[3]['id'], 'delivered': False}]
     usage = {'roles': {'planner': {'turns': 4, 'in': 30, 'out': 5200, 'cache_read': 180000, 'cache_write': 42000, 'ms': 260000},
-                       'developer': {'turns': 6, 'in': 70, 'out': 17600, 'cache_read': 690000, 'cache_write': 88000, 'ms': 1900000},
+                       'developer': {'turns': 6, 'in': 70, 'out': 17600, 'cache_read': 690000, 'cache_write': 88000, 'ms': 1900000,
+                                     'measured': 6, 'trips': 252, 'read_trips': 168, 'parallel_trips': 21},
                        'tester': {'turns': 2, 'in': 20, 'out': 3900, 'cache_read': 120000, 'cache_write': 21000, 'ms': 410000},
                        'reviewer': {'turns': 3, 'in': 20, 'out': 2600, 'cache_read': 140000, 'cache_write': 30000, 'ms': 300000},
                        'security': {'turns': 2, 'in': 10, 'out': 1900, 'cache_read': 70000, 'cache_write': 18000, 'ms': 190000}},

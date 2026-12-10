@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.15.0 — 2026-12-10
+
+**Token economy: round trips**
+- **kovan counts the requests of every role turn.** Each tool call is one more request that sends the role's whole
+  context again; over 14 Developer turns of a real crew the Developer made about 200 requests per turn, 69% of them only reads and
+  94% with a single tool call, at a median context of 110k tokens. Sessions now count the requests that carried tool
+  calls (grouped by message id from the stream, no transcript needed), how many only read and how many made several
+  calls at once. The numbers go to the trace (`trips`), to each role's and milestone's usage, and to the finance line
+  after a milestone.
+- **The Finance and Accounting desks in the office show it**: each crew's largest spender with its weighted share,
+  requests per turn, the read share and the parallel share, and a note when reads go one at a time.
+- **The economy note asks every role to batch independent reads** into one step: parallel tool calls in one message,
+  or one shell command with several parts. A small pilot (four read-only runs) showed no change, because the model
+  already batched there; the real crews' numbers will show whether it changes the one-at-a-time pattern.
+- The trace's per-model `meta` is the session's running total, not the turn's; the README says so.
+
 ## 0.14.0 — 2026-12-10
 
 **The office**

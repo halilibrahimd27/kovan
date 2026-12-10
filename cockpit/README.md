@@ -346,7 +346,7 @@ object with `v` (schema version, now 1), `ts` (ms), `crew` and `kind`:
 | `kind` | What it records |
 | --- | --- |
 | `state` | a change of phase, step, milestone, pause or reason |
-| `turn` | a finished role turn (and each scout run): role, step, milestone, attempt, session, model, effort, tokens (`usage`, per-model `meta`), the JSON decision it returned (`reply`), and two digests: `prompt_sha` (the exact task text sent) and `prompts` (the version of every charter, contract, role job and template, `kovan/prompts.py`) |
+| `turn` | a finished role turn (and each scout run): role, step, milestone, attempt, session, model, effort, tokens (`usage`, per-model `meta`, which is the session's running total, not the turn's), the requests it made with tool calls (`trips`: requests, tool calls, requests that only read, requests with several tool calls), the JSON decision it returned (`reply`), and two digests: `prompt_sha` (the exact task text sent) and `prompts` (the version of every charter, contract, role job and template, `kovan/prompts.py`) |
 | `scan` | the security scans before a gate: command, exit code, seconds, tree, output |
 | `advisor` | the advisor's plan review or blocker answer: decision, text, tokens |
 | `commit` / `milestone` | a commit (files, lines added and deleted) and a finished milestone (attempts, usage, findings) |
@@ -356,6 +356,16 @@ object with `v` (schema version, now 1), `ts` (ms), `crew` and `kind`:
 
 The prompt texts live in `kovan/prompts.py`; change any of them and `prompts` changes, so results can be grouped by the
 prompts that produced them. `python3 -m kovan.replay` records the same two digests with every case.
+
+### Round trips
+
+Every tool call is one more request, and every request sends the role's whole context again. A Developer turn with a
+110k context and 180 tool calls reads about 20M tokens, mostly for one-line probes. kovan counts, for every role turn,
+the requests that carried tool calls, how many of them only read (Read, Grep, Glob, or a shell command made of printing
+programs such as `sed -n`, `rg`, `cat`) and how many made several calls at once. The numbers go to the trace (`trips`),
+to the role's and the milestone's usage, to the finance line after each milestone (*… 212 requests with tools, 64% of
+them only reads*) and to the Finance desk in the office. Every role's charter asks it to batch independent reads into
+one step.
 
 ### One goal after another
 
