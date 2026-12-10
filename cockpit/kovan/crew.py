@@ -23,7 +23,7 @@ import sys
 import threading
 import time
 
-from . import ci, server, trace
+from . import ci, doctor, server, trace
 
 ROLES = ('ideator', 'planner', 'developer', 'tester', 'reviewer')
 TITLES = {'ideator': 'Ideator', 'planner': 'Planner', 'developer': 'Developer', 'tester': 'Tester',
@@ -241,6 +241,10 @@ TR_LINES = [
     (r'^Push retried \((.+?)\) and failed again: ', r'Push yeniden denendi (\1), yine başarısız: '),
     (r'^at the start of the shift$', 'vardiya başında'), (r'^as the crew pauses$', 'ekip duraklarken'),
     (r'^commits are not reaching the server$', 'commit’ler sunucuya ulaşmıyor'),
+    (r'^Preflight: the (.+?) cannot run — (.+)\. It will fail until this is fixed; `kovan --doctor` shows the details\.$',
+     lambda m: 'Ön denetim: %s çalışamıyor — %s. Bu düzeltilene dek başarısız olacak; ayrıntılar için `kovan --doctor`.' % (
+         PREFLIGHT_TR.get(m.group(1), m.group(1)), localize_preflight(m.group(2)))),
+    (r'^a configured command cannot run$', 'ayarlı bir komut çalışamıyor'),
     (r'^Continue — ', 'Devam — '), (r'^Amend — ', 'Düzelt — '), (r'^Split — ', 'Böl — '), (r'^Escalate — ', 'Sana taşı — '),
     (r' — no reason given$', ' — gerekçe verilmedi'),
     (r'^Milestone finished — waiting for you before the next one\.$', 'Kilometre taşı bitti — sonrakinden önce seni bekliyorum.'),
@@ -279,6 +283,23 @@ TR_REASONS = [(re.compile(p), r) for p, r in [
     (r'^the Ideator returned no ideas$', 'Fikir üretici hiç fikir döndürmedi'),
     (r'^the Planner returned no milestones$', 'Planlayıcı hiç kilometre taşı döndürmedi'),
 ]]
+
+
+PREFLIGHT_TR = {'check command': 'denetim komutu', 'push command': 'push komutu', 'request command': 'istek komutu',
+                'scan command': 'tarama komutu', 'idle command': 'boşta komutu', 'CI status command': 'CI durum komutu'}
+PREFLIGHT_REASONS = [(re.compile(p), r) for p, r in [
+    (r'^`(.+)` is not on kovan’s PATH$', r'`\1` kovan’ın PATH’inde yok'),
+    (r'^`(.+)` does not exist or is not executable$', r'`\1` yok ya da çalıştırılabilir değil'),
+    (r'^the interpreter `(.+)` of `(.+)` is not on kovan’s PATH$', r'`\2` betiğinin yorumlayıcısı `\1` kovan’ın PATH’inde yok'),
+    (r'^the interpreter `(.+)` of `(.+)` does not exist$', r'`\2` betiğinin yorumlayıcısı `\1` yok'),
+    (r'^the command cannot be parsed \(an unbalanced quote\?\)$', 'komut ayrıştırılamıyor (kapanmamış bir tırnak mı?)'),
+]]
+
+
+def localize_preflight(text):
+    for rx, r in PREFLIGHT_REASONS:
+        text = rx.sub(r, text)
+    return text
 
 
 def localize_reason(text):
@@ -1470,6 +1491,7 @@ class Crews:
         self.revision = 0
         self.busy = {}          # crew id -> background operation name (check, commit…)
         self.retrying = set()   # crew ids whose unpushed commits are being pushed again
+        self.preflighted = set()  # crew ids whose commands were checked since kovan started (see preflight)
         self.role_index = {}
         if not read_only and os.path.isdir(self.dir):
             for name in sorted(os.listdir(self.dir)):
@@ -1718,6 +1740,7 @@ class Crews:
                 crew.update(phase=crew.get('paused_from') or 'planning', reason=None, resume_at=None, paused_from=None,
                             pause_kind=None)
                 self.say(crew, 'you', 'Resume.', kind='decision')
+                self.preflight(crew)
             elif action == 'rename':
                 self.rename(crew, name if name is not None else feedback)
             elif action == 'next' and phase == 'done':
@@ -1778,6 +1801,8 @@ class Crews:
             self.trace(crew, 'action', by='you', action='settings', changed=changed,
                        options={k: crew['options'].get(k) for k in changed})
             self.say(crew, 'you', 'Settings changed: %s.' % ', '.join(changed), kind='decision')
+            if set(changed) & {k for k, _ in doctor.COMMANDS}:
+                self.preflight(crew)
             server.log('action: crew %s settings %s' % (crew_id, ','.join(changed)))
             return self.detail(crew)
 
@@ -2146,6 +2171,8 @@ class Crews:
     def step(self, crew):
         self.shift_report(crew)
         phase = crew['phase']
+        if crew['id'] not in self.preflighted and phase not in FINISHED:
+            self.preflight(crew)            # a new crew, or the first look after kovan (re)started
         if phase == 'done' and self.wants_next(crew):
             crew['next_asked'] = goal_key(crew)
             return self.run_background(crew, 'advisor', self.do_next_goal, None)
@@ -2164,6 +2191,7 @@ class Crews:
                 self.say(crew, 'kovan', 'Working hours — resuming.')
             else:
                 self.say(crew, 'finance', 'Usage window reset — resuming.', kind='finance')
+            self.preflight(crew)
             self.retry_push(crew, 'at the start of the shift')
             return
         if phase not in WORKING:
@@ -2241,6 +2269,7 @@ class Crews:
                     advised=False, advice_rounds=0)
         self.say(crew, by, goal, kind='goal', save=False)
         self.say(crew, 'kovan', 'Next goal — the Planner goes first.', save=False)
+        self.preflight(crew, save=False)
 
     def prepare_git(self, crew):
         """A crew that started later makes its branch now — from what the base branch is at the start."""
@@ -3222,6 +3251,41 @@ class Crews:
                     self.say(crew, 'kovan', 'Push retried (%s) and failed again: %s' % (
                         localize(crew, why), server.clip(err, 160)), kind='status')
         threading.Thread(target=work, daemon=True, name='crew-push').start()
+
+    def preflight(self, crew, save=True):
+        """Can the crew's own commands run in kovan's environment? Checked when the crew starts, once after kovan
+        starts, whenever it resumes from a pause and when its commands change: every program they start must resolve
+        on the PATH kovan's subprocesses get (doctor.check_commands). Nothing is run — a push command has side effects.
+        Each new problem gets a boardroom line and one notification; it never stops the crew. Commands the crew does
+        not run (doctor.used_commands) are left alone."""
+        self.preflighted.add(crew['id'])
+        if self.read_only:
+            return
+        try:
+            found = [x for x in doctor.check_commands(crew['options'], crew['dir'], check_env().get('PATH', ''),
+                                                      doctor.used_commands(crew)) if x['problem']]
+        except Exception as e:  # noqa: BLE001 - a check must never take the crew down
+            server.log('crew %s preflight error: %r' % (crew['id'], e))
+            return
+        keys = ['%s:%s' % (x['option'], x['problem']) for x in found]
+        before = set(crew.get('preflight') or ())
+        changed = before != set(keys)
+        crew['preflight'] = sorted(set(keys))
+        texts = []
+        for key, x in zip(keys, found):
+            if key in before:
+                continue                    # already said; said again only after it was fixed and came back
+            before.add(key)
+            text = ('Preflight: the %s cannot run — %s. It will fail until this is fixed; `kovan --doctor` shows the '
+                    'details.' % (x['label'], x['problem']))
+            self.say(crew, 'kovan', text, kind='attention', save=False)
+            texts.append(localize(crew, text))
+        if texts:
+            server.log('crew %s preflight: %d problem(s)' % (crew['id'], len(texts)))
+            crew['alert'] = {'id': '%s-preflight-%d' % (crew['id'], now_ms()), 'body': '\n'.join(texts),
+                             'title': '⬢ %s · %s' % (crew['name'], localize(crew, 'a configured command cannot run'))}
+        if save and changed:
+            self.save(crew)
 
     def do_ci(self, crew, m):
         sha = git(crew['dir'], 'rev-parse', 'HEAD')[1].strip()

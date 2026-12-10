@@ -289,5 +289,90 @@ def patch_path(path):
     return mock.patch.dict(os.environ, {'PATH': path})
 
 
+class PreflightTests(CrewTestCase):
+    def setUp(self):
+        super().setUp()
+        os.makedirs(self.work)
+        sh(self.work, 'git', 'init', '-q', '-b', 'main')
+        sh(self.work, 'git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '--allow-empty', '-m', 'init')
+        sh(self.work, 'git', 'remote', 'add', 'origin', 'https://git.example.edu/team/app.git')
+        self.marker = os.path.join(self.tmp, 'ran.txt')
+
+    def attention(self, c):
+        return [b['text'] for b in c['board'] if b['kind'] == 'attention']
+
+    def test_a_missing_program_gets_one_attention_line_and_one_alert_and_nothing_runs(self):
+        push = 'missing-forge-helper push {branch} && %s -c "open(%r, \'w\')"' % (PY, self.marker)
+        c = self.new(branch='feature/a', push_command=push)
+        self.crews.tick()
+        text = ('Preflight: the push command cannot run — `missing-forge-helper` is not on kovan’s PATH. It will fail '
+                'until this is fixed; `kovan --doctor` shows the details.')
+        self.assertEqual(self.attention(c), [text])
+        self.assertEqual(c['alert']['body'], text)
+        self.assertEqual(c['alert']['title'], '⬢ Test crew · a configured command cannot run')
+        self.assertFalse(os.path.exists(self.marker))                  # the push command was never run
+        alert = c['alert']['id']
+        for _ in range(3):
+            self.crews.tick()
+        self.crews.act(c['id'], 'pause')
+        self.crews.act(c['id'], 'resume')                              # a resume looks again, says nothing new
+        self.assertEqual(len(self.attention(c)), 1)
+        self.assertEqual(c['alert']['id'], alert)
+        self.crews.update_options(c['id'], {'push_command': '%s -V' % PY})     # fixed
+        self.assertEqual(c['preflight'], [])
+        self.crews.update_options(c['id'], {'push_command': push})             # broken again: said again
+        self.assertEqual(len(self.attention(c)), 2)
+        self.assertNotEqual(c['alert']['id'], alert)
+
+    def test_a_resume_from_a_pause_looks_again(self):
+        script = executable(os.path.join(self.tmp, 'down.sh'), '#!/bin/sh\nexit 0\n')
+        c = self.new(idle_command=script)
+        self.crews.tick()
+        self.assertEqual(self.attention(c), [])
+        c.update(paused_from=c['phase'], phase='paused', reason='outside working hours', resume_at=crew.now_ms() + 3600000,
+                 pause_kind='hours')
+        os.remove(script)                                               # broken while the crew rests
+        self.crews.tick()
+        self.assertEqual(self.attention(c), [])                         # still resting: no look yet
+        c['resume_at'] = crew.now_ms() - 1                              # the shift starts
+        self.crews.tick()
+        self.assertEqual(c['phase'], 'planning')                        # the crew goes on regardless
+        self.assertEqual(self.attention(c), ['Preflight: the idle command cannot run — `%s` does not exist or is not '
+                                             'executable. It will fail until this is fixed; `kovan --doctor` shows the '
+                                             'details.' % script])
+        self.assertIn('alert', c)
+
+    def test_a_restart_looks_once_without_repeating_what_was_said(self):
+        c = self.new(idle_command='no-such-tool --down', scan_command='no-such-scanner --all')   # no security gate
+        self.crews.tick()
+        self.assertEqual(len(self.attention(c)), 1)
+        again = crew.Crews(self.state)                                  # kovan restarts with the same problem
+        c2 = again.items[c['id']]
+        again.tick()
+        self.assertEqual(len(self.attention(c2)), 1)
+        self.assertIn(c['id'], again.preflighted)
+
+    def test_turkish_board_and_alert(self):
+        c = self.new(lang='tr', ci_command='no-such-ci-status {sha}', ci=True)
+        self.crews.tick()
+        self.assertEqual(self.attention(c), [
+            'Ön denetim: CI durum komutu çalışamıyor — `no-such-ci-status` kovan’ın PATH’inde yok. Bu düzeltilene dek '
+            'başarısız olacak; ayrıntılar için `kovan --doctor`.'])
+        self.assertEqual(c['alert']['title'], '⬢ Test crew · ayarlı bir komut çalışamıyor')
+        reasons = ['`./x.sh` does not exist or is not executable', 'the interpreter `node` of `./x.sh` is not on kovan’s PATH',
+                   'the interpreter `/x/node` of `./x.sh` does not exist',
+                   'the command cannot be parsed (an unbalanced quote?)']
+        for r in reasons:
+            self.assertNotEqual(crew.localize_preflight(r), r)
+        for label in crew.PREFLIGHT_TR:
+            self.assertIn(label, [lbl for _, lbl in doctor.COMMANDS])
+
+    def test_a_preflight_error_never_stops_the_crew(self):
+        c = self.new()
+        with mock.patch.object(doctor, 'check_commands', side_effect=RuntimeError('boom')):
+            self.crews.tick()
+        self.assertNotEqual(c['phase'], 'blocked')
+
+
 if __name__ == '__main__':
     unittest.main()
