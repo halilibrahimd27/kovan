@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.29.1 — 2026-12-10
+
+- **Fewer needless questions in the Safe policy:** a `sed` that only prints, deletes or substitutes on its output
+  (`grep -n 'def ' x.py | sed 's/(self)://' | sort`) now runs without asking, alone or in a pipeline; before, only
+  `sed -n 10,40p` did. `-i`, `-f`, the `w`, `r` and `e` commands and the `w`/`e` flags still ask (they write files,
+  read other files or run programs), and a sed script is no longer mistaken for an absolute path (`sed '/^$/d' x`).
+  Seen on real crews: Reviewers waited for the boss on read-only pipelines like this.
+
 ## 0.29.0 — 2026-12-10
 
 **Environment plugins**

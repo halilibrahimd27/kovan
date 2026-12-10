@@ -89,11 +89,15 @@ def segments(command):
 
 
 def path_args(tokens):
-    """The arguments of a command that name files — not a grep/rg/jq pattern or a sed -n script, which may well start
+    """The arguments of a command that name files — not a grep/rg/jq pattern or a sed script, which may well start
     with '/' (`git grep "/api/login"`) and must not be taken for an absolute path."""
     cmd, args = tokens[0], tokens[1:]
-    if cmd == 'sed' and len(args) >= 2 and args[0] == '-n':
-        return args[2:]
+    if cmd == 'sed':                # its script(s): after each -e, else the first word that is not a flag
+        skip = {j + 1 for j, x in enumerate(args) if x == '-e'}
+        if not skip:
+            first = next((j for j, x in enumerate(args) if not x.startswith('-')), None)
+            skip = {first} if first is not None else set()
+        return [x for j, x in enumerate(args) if j not in skip]
     if cmd in ('grep', 'egrep', 'fgrep', 'rg', 'jq') or (cmd == 'git' and args[:1] == ['grep']):
         a = args[1:] if cmd == 'git' else args
         skip = {j + 1 for j, x in enumerate(a) if x in ('-e', '--regexp')}
@@ -106,6 +110,66 @@ def path_args(tokens):
 
 
 SED_PRINT = re.compile(r'(?:(?:\d+|\$|/(?:[^/\\]|\\.)*/)(?:,(?:\d+|\$|/(?:[^/\\]|\\.)*/))?p;?)+')
+# A sed script that only prints, deletes or substitutes on standard output: commands p, d, =, s and y, each with an
+# optional address, separated by ';'. No w/W/r/R/e commands and no w or e flag on s (they write files, read files or
+# run programs), so `sed 's/(self)://' file` passes and `sed 's/x/y/w out'` does not.
+SED_ADDR = re.compile(r'(?:\d+|\$|/(?:[^/\\\n]|\\.)*/)(?:,(?:\d+|\$|/(?:[^/\\\n]|\\.)*/))?')
+SED_S_FLAGS = set('gIiMmp0123456789')
+
+
+def sed_safe(script):
+    i, n = 0, len(script)
+
+    def part(i, delim):             # up to the next unescaped delimiter; the index after it, or -1
+        while i < n:
+            if script[i] == '\\':
+                i += 2
+            elif script[i] == '\n':
+                return -1
+            elif script[i] == delim:
+                return i + 1
+            else:
+                i += 1
+        return -1
+    while True:
+        while i < n and script[i] in ' \t':
+            i += 1
+        m = SED_ADDR.match(script, i)
+        if m:
+            i = m.end()
+        while i < n and script[i] in ' \t':
+            i += 1
+        if i >= n:
+            return False
+        c = script[i]
+        i += 1
+        if c in 'pd=':
+            pass
+        elif c in 'sy':
+            if i >= n or script[i] in '\\\n ;' or script[i].isalnum():
+                return False
+            delim = script[i]
+            i = part(i + 1, delim)
+            i = part(i, delim) if i > 0 else -1
+            if i < 0:
+                return False
+            if c == 's':
+                while i < n and script[i] in SED_S_FLAGS:
+                    i += 1
+        else:
+            return False
+        while i < n and script[i] in ' \t':
+            i += 1
+        if i == n:
+            return True
+        if script[i] != ';':
+            return False
+        i += 1
+        if script[i:].strip() == '':
+            return True
+
+
+SED_FLAGS = {'-n', '-E', '-r', '-nE', '-En', '-nr', '-rn', '--quiet', '--silent', '--regexp-extended'}
 
 
 def read_only(tokens, root=None):
@@ -133,8 +197,17 @@ def read_only(tokens, root=None):
         return 'o' not in shorts and not {'--output', '--compress-program'} & longs
     if cmd == 'uniq':
         return len([a for a in args if not a.startswith('-')]) <= 1        # `uniq in out` writes out
-    if cmd == 'sed':                                                       # only printing a range: sed -n 10,40p file
-        return len(args) >= 2 and args[0] == '-n' and bool(SED_PRINT.fullmatch(args[1])) and not any(a.startswith('-') for a in args[2:])
+    if cmd == 'sed':        # printing, deleting or substituting on stdout only (sed_safe): never -i, -f, w or e
+        if any(a.startswith('-') and a != '-e' and a not in SED_FLAGS for a in args):
+            return False
+        if '-e' in args:
+            if args[-1] == '-e':
+                return False
+            scripts = [args[i + 1] for i, a in enumerate(args[:-1]) if a == '-e']
+        else:
+            words = [a for a in args if not a.startswith('-')]
+            scripts = words[:1]
+        return bool(scripts) and all(sed_safe(x) for x in scripts)
     return True
 
 

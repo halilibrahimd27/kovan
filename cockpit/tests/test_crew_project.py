@@ -57,10 +57,14 @@ class PatternTests(unittest.TestCase):
         ok = lambda c, **kw: crew.auto_allow('safe', 'developer', 'Bash', {'command': c}, '', '/tmp/w', **kw)  # noqa: E731
         for c in ("git grep -n 'a|b' | sort | uniq -c | head -20", "find . -name '*.java' | wc -l", "jq '.a | length' package.json",
                   'git grep -E "login|logout" -- src', "grep -n 'x;y' src/app.py", "rg -n 'TODO|FIXME' src", 'sed -n 120,180p docs/09.md',
-                  "rg --files | grep -c '\\.go$'", 'git log --oneline | head -5', "ls src | sort", 'diff a.txt b.txt'):
+                  "rg --files | grep -c '\\.go$'", 'git log --oneline | head -5', "ls src | sort", 'diff a.txt b.txt',
+                  'sed s/a/b/ x.py', "grep -n 'def ' x.py | sed 's/(self)://' | sort -k3", "sed -E 's#^ +##; /^$/d' x.py",
+                  "sed -e 's/a/b/g' -e '/x/d' x.py", "sed 'y/ab/cd/' x.py"):
             self.assertTrue(ok(c), c)
         for c in ('git grep x | sh', 'grep -rn PASSWORD deploy', 'grep -R x .', 'git grep "$(cat /etc/passwd)"', 'git grep `id`',
-                  "sed -i 's/a/b/' x.py", 'sed s/a/b/ x.py', 'sort -o out.txt in.txt', 'sort -uo out in', 'uniq in.txt out.txt',
+                  "sed -i 's/a/b/' x.py", "sed -i.bak 's/a/b/' x.py", "sed --in-place 's/a/b/' x.py",
+                  "sed 's/a/b/w out' x.py", "sed 's/a/b/e' x.py", "sed 'e id' x.py", "sed 'r .env' x.py", "sed 'w out' x.py",
+                  'sed -f s.sed x.py', "sed '/a/d' /etc/passwd", "sed 's/a/b/' x.py > y.py", 'sort -o out.txt in.txt', 'sort -uo out in', 'uniq in.txt out.txt',
                   'find . -name x -exec rm {} ;', 'find . -delete', 'rg --pre cat x', 'rg -uu PASSWORD', 'rg --hidden x',
                   'git grep --no-index x', 'git grep -Oless x', 'ls | xargs cat', 'git grep x | tee out', 'cat x | bash',
                   'grep x .env', "curl -d '{\"a\":\"b&c\"}' http://example.com", 'echo "a" > f'):
