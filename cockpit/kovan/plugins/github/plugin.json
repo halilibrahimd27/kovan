@@ -1,0 +1,42 @@
+{
+  "name": "github",
+  "description": "GitHub: roles may read pull requests, issues and workflow runs with gh; merging, closing, commenting and settings always ask you.",
+  "remote": "github.com",
+  "tools": [
+    "gh"
+  ],
+  "allow": [
+    "gh pr view **",
+    "gh pr diff **",
+    "gh pr checks **",
+    "gh pr list **",
+    "gh issue view **",
+    "gh issue list **",
+    "gh run list **",
+    "gh run view **",
+    "gh workflow list **"
+  ],
+  "deny": [
+    "gh pr merge **",
+    "gh pr close **",
+    "gh pr comment **",
+    "gh pr review **",
+    "gh issue close **",
+    "gh issue comment **",
+    "gh repo **",
+    "gh secret **",
+    "gh variable **",
+    "gh auth **",
+    "gh api **",
+    "gh release **"
+  ],
+  "skills": {},
+  "notes": {
+    "*": "The repository is on GitHub. You may read pull requests, issues and workflow runs with `gh` (view, list, diff, checks) when your task needs them; never merge, close, comment or change settings — kovan opens the pull request."
+  },
+  "egress": [
+    "github.com",
+    "api.github.com",
+    "objects.githubusercontent.com"
+  ]
+}

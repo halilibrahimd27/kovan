@@ -59,9 +59,11 @@ def read_skill(folder, source):
 
 
 def library():
-    """Every skill kovan can give a role: bundled ones, then yours (yours win on a name clash). Sorted by name."""
+    """Every skill kovan can give a role: bundled ones, the plugins' own, then yours (yours win on a name clash). Sorted
+    by name."""
+    from . import plugins
     found = {}
-    for root, source in ((BUNDLED, 'kovan'), (user_dir(), 'yours')):
+    for root, source in [(BUNDLED, 'kovan')] + plugins.skill_roots() + [(user_dir(), 'yours')]:
         try:
             names = sorted(os.listdir(root))
         except OSError:
@@ -77,7 +79,9 @@ def library():
 
 def for_role(crew, role):
     """The skills of the library assigned to this role (options.skills; names not in the library are left out)."""
-    names = ((crew.get('options') or {}).get('skills') or {}).get(role) or []
+    from . import plugins
+    names = list(((crew.get('options') or {}).get('skills') or {}).get(role) or [])
+    names += [n for n in plugins.skill_names(crew, role) if n not in names]     # and the crew's plugins' skills
     if not names:
         return []
     have = {s['name']: s for s in library()}

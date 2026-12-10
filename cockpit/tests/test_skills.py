@@ -35,9 +35,12 @@ class LibraryTests(unittest.TestCase):
 
     def test_the_bundled_skills(self):
         lib = {s['name']: s for s in skills.library()}
-        self.assertEqual(sorted(lib), ['docs-writing', 'security-review', 'test-design'])
+        self.assertEqual(sorted(k for k, s in lib.items() if s['source'] == 'kovan'),
+                         ['docs-writing', 'security-review', 'test-design'])
+        self.assertEqual(sorted((k, s['source']) for k, s in lib.items() if s['source'] != 'kovan'),     # plugins' own
+                         [('docker-compose', 'plugin:docker'), ('gitlab-ci', 'plugin:gitlab'),
+                          ('jenkinsfile', 'plugin:jenkins'), ('sentry-triage', 'plugin:sentry')])
         for s in lib.values():
-            self.assertEqual(s['source'], 'kovan')
             self.assertTrue(s['description'])
             self.assertTrue(os.path.isfile(s['path']))
         for role, names in skills.DEFAULTS.items():

@@ -1874,6 +1874,11 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == '/api/providers':
                 from .providers import status as provider_status
                 data = provider_status(arg('fresh') == '1')
+            elif u.path == '/api/plugins':
+                from . import plugins
+                folder = os.path.abspath(os.path.expanduser(arg('dir') or '')) if arg('dir') else ''
+                data = {'plugins': [{k: x[k] for k in ('name', 'description', 'source', 'tools')} for x in plugins.available()],
+                        'detected': plugins.detect(folder) if folder and os.path.isdir(folder) else []}
             elif u.path == '/api/dirs':
                 data = {'dirs': STORE.dir_suggestions()}
             elif u.path == '/api/notes':
@@ -2345,6 +2350,8 @@ def build_parser(defaults):
     p.add_argument('--skill-add', metavar='SOURCE',
                    help='copy skills (folders with a SKILL.md) from a folder or a git URL into your library, then exit; '
                         'read a skill before you add it — your roles follow it')
+    p.add_argument('--plugins', action='store_true',
+                   help='list the environment plugins crews can use (docker, github, gitlab…) and the ones found here, then exit')
     p.add_argument('--archive', metavar='FOLDER', nargs='?', const='.',
                    help='print the company archive kovan keeps for a project folder (goals, decisions, lessons), then exit')
     p.add_argument('--version', action='version', version='kovan ' + __version__)
@@ -2382,6 +2389,12 @@ def main(argv=None):
             print('installed into %s: %s' % (tilde(skills.user_dir()), ', '.join(names)))
         for x in skills.library():
             print('%-24s %-6s %s' % (x['name'], x['source'], x['description']))
+        return
+    if args.plugins:
+        from . import plugins
+        found = plugins.detect(os.getcwd())
+        for x in plugins.available():
+            print('%-10s %-6s %s%s' % (x['name'], x['source'], x['description'], '  [found here]' if x['name'] in found else ''))
         return
     if args.archive:
         from . import brain

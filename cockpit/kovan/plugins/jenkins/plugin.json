@@ -1,0 +1,16 @@
+{
+  "name": "jenkins",
+  "description": "Jenkins: the DevOps engineer gets a Jenkinsfile skill and knows the build runs from the Jenkinsfile; kovan reads the build result as a commit status when the CI gate is on.",
+  "detect": [
+    "Jenkinsfile"
+  ],
+  "skills": {
+    "devops": [
+      "jenkinsfile"
+    ]
+  },
+  "notes": {
+    "devops": "The project builds on Jenkins from its Jenkinsfile, and a broken Jenkinsfile breaks every build. Change it only when the milestone needs it, keep agents, credentials IDs and shared-library calls as they are, and never put a secret in it.",
+    "developer": "The project builds on Jenkins from its Jenkinsfile: a new build or test step belongs there too (or tell the DevOps engineer in your hand-off)."
+  }
+}

@@ -17,7 +17,8 @@ OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar',
              'replan': 'yeniden planlama', 'approver': 'plan onayı', 'context_window': 'bağlam tavanı', 'scout': 'kâşif',
              'scout_model': 'kâşif modeli', 'batch_nudge': 'toplu okuma hatırlatması', 'handoff': 'yapılandırılmış devir', 'lean_tools': 'yalın araçlar',
              'when_needed': 'yalnız gerektiğinde', 'routing': 'model yönlendirme',
-             'shares': 'departman payları', 'brain': 'şirket arşivi'}
+             'shares': 'departman payları', 'brain': 'şirket arşivi',
+             'plugins': 'eklentiler'}
 
 
 SPEND_TR = {'searches': 'aramalar', 'printing files': 'dosya yazdırma', 'edits': 'düzenlemeler', 'commands': 'komutlar',
@@ -99,6 +100,8 @@ TR_LINES = [
      lambda m: 'Model yönlendirme: deneme küçük modelde geçmedi; %s varsayılan modelle yeniden başlıyor.' % ', '.join(
          TR_ROLE.get(x, x) for x in m.group(1).split(', '))),
     (r'^New milestone, fresh sessions: (.+)\.$', lambda m: 'Yeni kilometre taşı, yeni oturumlar: %s.' % ', '.join(
+        TR_ROLE.get(x, x) for x in m.group(1).split(', '))),
+    (r'^New goal, fresh sessions: (.+)\.$', lambda m: 'Yeni hedef, yeni oturumlar: %s.' % ', '.join(
         TR_ROLE.get(x, x) for x in m.group(1).split(', '))),
     (r'^Pushed (\S+)\. Open the merge request when you are ready: ', r'\1 push edildi. Hazır olduğunda merge request’i aç: '),
     (r'^Pushed (\S+)\. Open the pull request when you are ready: ', r'\1 push edildi. Hazır olduğunda pull request’i aç: '),

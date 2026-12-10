@@ -1,0 +1,47 @@
+{
+  "name": "docker",
+  "description": "Docker and Compose: the DevOps engineer validates compose files and lints Dockerfiles without asking; pushing images, registry logins and pruning always ask you.",
+  "detect": [
+    "Dockerfile",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    "compose.yml",
+    "compose.yaml"
+  ],
+  "tools": [
+    "docker"
+  ],
+  "allow": [
+    "docker compose config **",
+    "docker compose ps **",
+    "docker compose ls **",
+    "docker image ls **",
+    "docker images **",
+    "docker version **",
+    "hadolint **"
+  ],
+  "deny": [
+    "docker push **",
+    "docker login **",
+    "docker compose push **",
+    "docker system prune **",
+    "docker volume rm **",
+    "docker volume prune **",
+    "docker rm **",
+    "docker rmi **"
+  ],
+  "skills": {
+    "devops": [
+      "docker-compose"
+    ]
+  },
+  "notes": {
+    "devops": "The project runs in Docker. Check compose changes with `docker compose config -q` and Dockerfiles with `hadolint` when it is installed; never push images, log in to a registry, or remove containers, images or volumes.",
+    "*": "The project runs in Docker; keep the Dockerfile and compose files in step when you change ports, environment variables or dependencies."
+  },
+  "egress": [
+    "registry-1.docker.io",
+    "auth.docker.io",
+    "production.cloudflare.docker.com"
+  ]
+}

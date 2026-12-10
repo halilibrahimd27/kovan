@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 
-from . import brain, ci, doctor, economy, providers, server, skills, trace
+from . import brain, ci, doctor, economy, plugins, providers, server, skills, trace
 from .crew_text import (TR_ROLE, OPTION_TR, _role, TR_LINES, TR_REASONS, PREFLIGHT_TR, PREFLIGHT_REASONS,
     localize_preflight, localize_reason, localize, SEVERITY_TR)  # noqa: F401
 from .policy import (FILE_TOOLS, FREE_TOOLS, WEB_TOOLS, SECRET_FILE, SAFE_COMMAND, QUIET, BENIGN_TAILS, FORBIDDEN,
@@ -77,6 +77,8 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                                             # skills.DEFAULTS unless you choose
                    'shares': {},            # role key -> percent of the goal's budget that department may use (with a
                                             # budget; over it the crew asks before the role's next turn)
+                   'plugins': [],           # environment plugins (plugins.py): commands, skills, notes for the tools
+                                            # around the project (docker, github, gitlab, jenkins, sentry…)
                    'brain': True,           # kovan keeps the project's archive: goals, decisions, lessons (brain.py)
                    'when_needed': True,     # the Tester and the gates sit out a change to documentation only (sits_out)
                    'routing': True,         # the Planner sizes each milestone; roles without a model of their own get
@@ -90,13 +92,13 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    # role isolation, new crews only (see sandbox_settings): Claude Code's sandbox for the roles' shell
                    'sandbox': False,        # commands — writes only in the workspace, network only to these domains
                    'egress': []}
-COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'egress', 'skills', 'shares')
+COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'egress', 'skills', 'shares', 'plugins')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
                     'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report',
-                    'when_needed', 'routing', 'skills', 'shares', 'brain'}
+                    'when_needed', 'routing', 'skills', 'shares', 'brain', 'plugins'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -235,7 +237,10 @@ def catalog(lang):
     templates = [{'key': k, 'title': pick(t['title'], lang), 'about': pick(t['about'], lang), 'team': t['team'],
                   'tester': t['tester'], 'needs_code': bool(t.get('needs_code'))} for k, t in TEMPLATES.items()]
     library = [{'name': x['name'], 'description': x['description'], 'source': x['source']} for x in skills.library()]
-    return {'presets': presets, 'templates': templates, 'skills': library, 'skill_defaults': skills.DEFAULTS}
+    envs = [{'name': x['name'], 'description': x['description'], 'source': x['source'], 'tools': x['tools']}
+            for x in plugins.available()]
+    return {'presets': presets, 'templates': templates, 'skills': library, 'skill_defaults': skills.DEFAULTS,
+            'plugins': envs}
 
 
 # ============================================================================ the general manager's proposal
@@ -367,16 +372,16 @@ def charter(crew, role):
     scout = SCOUT_NOTE if scout_on(crew) and writes_code(crew, role) and providers.provider_of(crew, role) == 'claude' else ''
     scout += brain.note(crew['dir']) if brain_on(crew) else ''      # before the skills: the same for every role
     if role in CHARTERS:
-        return CHARTERS[role] + ECONOMY + scout + skills.note(crew, role)
+        return CHARTERS[role] + ECONOMY + scout + skills.note(crew, role) + plugins.note(crew, role)
     r = team_role(crew, role) or {}
     if r.get('stage') == 'develop':
         return (CHARTERS['developer'].replace('You are the Developer', 'You are the %s' % r.get('title', role), 1) +
-                '\nYour specialty: ' + r.get('job', '') + ECONOMY + scout + skills.note(crew, role))
+                '\nYour specialty: ' + r.get('job', '') + ECONOMY + scout + skills.note(crew, role) + plugins.note(crew, role))
     rules = STAGE_RULES.get(r.get('stage'), '')
     if r.get('stage') == 'gate':
         rules = rules % block_text(r.get('block_on'))
     return ('You are the %s of a small autonomous software crew (a Planner, a Developer, a Reviewer and others).\n%s\n%s'
-            % (r.get('title', role), r.get('job', ''), rules)) + ECONOMY + scout + skills.note(crew, role)
+            % (r.get('title', role), r.get('job', ''), rules)) + ECONOMY + scout + skills.note(crew, role) + plugins.note(crew, role)
 
 
 def pipeline(crew):
@@ -713,6 +718,24 @@ def _skill_map(value):
     return out
 
 
+def _plugin_list(value):
+    """Names of environment plugins (plugins.py) that exist."""
+    if value in (None, ''):
+        return []
+    if isinstance(value, str):
+        value = [x for x in re.split(r'[\s,]+', value) if x]
+    if not isinstance(value, list):
+        raise server.KovanError('expected a list of plugin names')
+    have, out = set(plugins.by_name()), []
+    for name in value:
+        name = str(name).strip()
+        if name not in have:
+            raise server.KovanError('no such plugin: %s (kovan --plugins lists them)' % server.clip(name, 40))
+        if name not in out:
+            out.append(name)
+    return out[:plugins.MAX_PLUGINS]
+
+
 def _share_map(value):
     """{role: percent 1-100} of the goal's budget a department may use."""
     if value in (None, ''):
@@ -835,7 +858,7 @@ def clean_options(options, base):
         raise server.KovanError('invalid crew options')
     for k, fn in (('models', lambda v: _role_map(v, _model)), ('efforts', lambda v: _role_map(v, _effort)),
                   ('hours', _hours), ('allow', _patterns), ('deny', _patterns), ('advisor', _advisor),
-                  ('egress', _domains), ('skills', _skill_map), ('shares', _share_map)):
+                  ('egress', _domains), ('skills', _skill_map), ('shares', _share_map), ('plugins', _plugin_list)):
         if k in options:
             opts[k] = fn(options[k])
     for k in COMPLEX_OPTIONS:
@@ -1085,7 +1108,7 @@ def role_settings(crew):
     window = int(crew['options'].get('context_window', DEFAULT_OPTIONS['context_window']) or 0)
     if window:
         settings['autoCompactWindow'] = window
-    deny = deny_rules(crew['options'].get('deny'))
+    deny = deny_rules(plugins.deny(crew))
     if deny:
         settings['permissions'] = {'deny': deny}
     if crew['options'].get('sandbox'):
@@ -1822,6 +1845,7 @@ class Crews:
         mentioned = set(given) if isinstance(given, dict) else set()     # a role you left empty keeps none
         opts['skills'] = dict(skills.defaults([r for r in (['tester'] if opts['tester'] else []) + [t['key'] for t in team]
                                                if r not in mentioned]), **opts['skills'])
+        plugins.apply(opts)                 # the plugins' first settings (only where empty) and sandbox domains
         if TEMPLATES[template].get('needs_code') and workspace_listing(directory) in ('(empty)', '(unreadable)'):
             raise server.KovanError('an audit crew needs a folder with code in it')
         if any(c.get('dir') == directory and c['phase'] not in FINISHED for c in self.items.values()):
@@ -2671,6 +2695,10 @@ class Crews:
                     wait=None, feedback=None, plan_feedback=None, attention=None, reason=None, phase='planning',
                     advised=False, advice_rounds=0)
         self.say(crew, by, goal, kind='goal', save=False)
+        if opts.get('fresh'):
+            # The last milestone's sessions would carry the old goal's transcript (and a charter from before the
+            # project's archive changed) into every turn of the new one.
+            self.retire_roles(crew, {}, what='goal')
         self.say(crew, 'kovan', 'Next goal — the Planner goes first.', save=False)
         self.preflight(crew, save=False)
 
@@ -2777,8 +2805,7 @@ class Crews:
             if item['tool'] in ('AskUserQuestion', 'ExitPlanMode'):
                 pass
             elif auto_allow(crew['options']['policy'], role, item['tool'], item['input'], crew['options']['check'],
-                            crew['dir'], crew['options'].get('allow') or (), crew['options'].get('deny') or (),
-                            crew['options'].get('web')):
+                            crew['dir'], plugins.allow(crew), plugins.deny(crew), crew['options'].get('web')):
                 s.answer_permission(pid, 'allow', None, '')
                 continue
             attention = {'role': role, 'sid': s.sid, 'tool': item['tool'], 'id': pid,
@@ -2839,7 +2866,7 @@ class Crews:
                        '"goal": "2-4 sentences", "acceptance": ["verifiable criterion", ...]%s}]}' % fields) + notes
 
     def commands_note(self, crew):
-        allow = crew['options'].get('allow') or []
+        allow = plugins.allow(crew)
         if not allow:
             return ''
         return ('\nBesides the check command, test runners and read-only git, these run without waiting for a human '
@@ -3661,16 +3688,16 @@ class Crews:
         return any(not n['delivered'] and n.get('role') == 'planner' and n.get('milestone') in (None, m['id'])
                    for n in crew.get('notes') or [])
 
-    def retire_roles(self, crew, m):
+    def retire_roles(self, crew, m, what='milestone'):
         """New milestone, new sessions: the working roles start the next milestone with an empty context — the code,
         git history and the task carry what they need — so a long crew does not drag an ever-growing transcript through
-        every turn. The Planner keeps its session; it owns the plan."""
+        every turn. The Planner keeps its session; it owns the plan. A new goal retires them too (``what='goal'``)."""
         roles = crew.get('roles') or {}
         gone = [r for r in list(roles) if r not in ('planner', 'ideator')]
         for role in gone:
             sid = roles.pop(role)
             crew.setdefault('primed', {}).pop(role, None)
-            crew.setdefault('past', []).append({'role': role, 'sid': sid, 'milestone': m['id']})
+            crew.setdefault('past', []).append({'role': role, 'sid': sid, 'milestone': m.get('id')})
             s = owned(sid)
             if s:
                 try:
@@ -3679,7 +3706,7 @@ class Crews:
                     pass
         del crew.setdefault('past', [])[:-300]
         if gone:
-            self.say(crew, 'kovan', 'New milestone, fresh sessions: %s.' % ', '.join(role_title(crew, r) for r in gone),
+            self.say(crew, 'kovan', 'New %s, fresh sessions: %s.' % (what, ', '.join(role_title(crew, r) for r in gone)),
                      save=False)
 
     def after_commit(self, crew, m, sha):

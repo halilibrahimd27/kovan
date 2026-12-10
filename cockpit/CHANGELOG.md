@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.29.0 — 2026-12-10
+
+**Environment plugins**
+- A plugin packs one tool around the project: commands the roles may run without asking and ones that always ask
+  you, skills for the roles that use the tool, charter lines, sandbox domains, first settings for a new crew. Bundled:
+  `docker`, `github`, `gitlab`, `jenkins`, `sentry` (with the `docker-compose`, `gitlab-ci`, `jenkinsfile` and
+  `sentry-triage` skills). Yours go in `~/.config/kovan/plugins/<name>/plugin.json` and win over a bundled one.
+- **New crew option `plugins`.** The New crew dialog checks the plugins kovan finds in the folder (a Dockerfile, a
+  `.gitlab-ci.yml`, a Jenkinsfile, a Sentry SDK in the dependencies, a GitHub or GitLab remote); a plugin's deny
+  beats any allow, and is a deny rule for Trusted crews. Read from the plugin on every turn.
+- `kovan --plugins`, `GET /api/plugins?dir=`; the doctor checks a crew's plugins and their programs. Plugin skills
+  join the skill library (`plugin:<name>`). Crews without plugins send the same prompts.
+
 ## 0.28.0 — 2026-12-10
 
 **The company archive (second brain v1)**
@@ -11,6 +24,9 @@
   0700/0600); Claude Code roles get read access to their own project's folder only.
 - `kovan --archive [FOLDER]` prints a project's archive; the crew page shows its counts and path; a toggle in the
   settings. Crews created before keep their prompts and write nothing.
+- With fresh sessions, a new goal now starts the working roles in new sessions too: before, the last milestone's
+  sessions carried the old goal's transcript (and a charter from before the archive changed) into the new goal.
+  Verified on a real crew: the Developer of the next goal reads the archive.
 
 ## 0.27.0 — 2026-12-10
 

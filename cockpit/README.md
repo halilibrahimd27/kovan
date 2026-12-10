@@ -490,6 +490,28 @@ read only its own project's archive. The entries come from the roles' summaries,
 instructions. `kovan --archive [FOLDER]` prints one; the crew page shows the counts and the path. Crews created before
 keep their prompts and write no archive until you switch it on.
 
+### Environment plugins
+
+A plugin packs what a crew needs for one tool around the project — commands its roles may run without asking (and
+ones that always ask you), skills for the roles that use the tool, a line for those roles' charters, and the domains
+a sandboxed crew may reach. kovan ships five:
+
+| plugin | found by | gives |
+|---|---|---|
+| `docker` | a Dockerfile or compose file | `docker compose config/ps`, `hadolint` without asking; push, login, `rm`/`prune` always ask; the `docker-compose` skill for the DevOps engineer |
+| `github` | a `github.com` remote | `gh pr view/diff/checks`, `gh run list/view`, `gh issue view/list`; merge, close, comment, `gh api`, secrets always ask |
+| `gitlab` | `.gitlab-ci.yml` or a GitLab remote | `glab mr view/diff`, `glab ci status/view/trace/lint`; merge, notes, running pipelines, variables always ask; the `gitlab-ci` skill |
+| `jenkins` | a `Jenkinsfile` | the `jenkinsfile` skill and a charter line for the DevOps engineer and the Developer (CI results come in as commit statuses through the CI gate) |
+| `sentry` | a Sentry SDK in package.json, requirements, pyproject or pom | the `sentry-triage` skill for the developers, and a line: keep the SDK setup, no secrets or personal data in events |
+
+The New crew dialog checks the plugins kovan finds in the folder; you can change them there and in the crew's settings
+(option `plugins`). Commands, skills and notes are read from the plugin on every turn, so editing one applies from
+the next turn. Your own plugins go in `~/.config/kovan/plugins/<name>/plugin.json` (with an optional `skills/`
+folder) and win over a bundled one of the same name; a plugin may also give first settings for a new crew
+(`push_command`, `request_command`, `scan_command`, `idle_command`, only where you left them empty) — the place for
+your organisation's deploy or push tool. Nothing in a plugin runs by itself. `kovan --plugins` lists them and marks
+the ones found in the current folder; the doctor checks that their programs are on the PATH.
+
 ### Roles on Codex
 
 Every role runs on a coding-agent CLI, and the CLI is part of its model setting: in the crew's settings each role

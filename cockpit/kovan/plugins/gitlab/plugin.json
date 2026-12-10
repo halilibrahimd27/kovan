@@ -1,0 +1,48 @@
+{
+  "name": "gitlab",
+  "description": "GitLab: roles may read merge requests, issues and pipelines with glab; the DevOps engineer gets a GitLab CI skill. Merging, closing, commenting, settings and CI variables always ask you.",
+  "detect": [
+    ".gitlab-ci.yml"
+  ],
+  "remote": "gitlab",
+  "tools": [
+    "glab"
+  ],
+  "allow": [
+    "glab mr view **",
+    "glab mr diff **",
+    "glab mr list **",
+    "glab issue view **",
+    "glab issue list **",
+    "glab ci status **",
+    "glab ci view **",
+    "glab ci list **",
+    "glab ci trace **",
+    "glab ci lint **"
+  ],
+  "deny": [
+    "glab mr merge **",
+    "glab mr close **",
+    "glab mr note **",
+    "glab mr approve **",
+    "glab issue close **",
+    "glab issue note **",
+    "glab repo **",
+    "glab variable **",
+    "glab auth **",
+    "glab api **",
+    "glab release **",
+    "glab ci run **",
+    "glab ci retry **",
+    "glab ci delete **",
+    "glab ci cancel **"
+  ],
+  "skills": {
+    "devops": [
+      "gitlab-ci"
+    ]
+  },
+  "notes": {
+    "*": "The repository is on GitLab. You may read merge requests, issues and pipelines with `glab` (view, list, diff, ci status/view/trace/lint) when your task needs them; never merge, close, comment, run pipelines or change settings and CI variables — kovan opens the merge request."
+  }
+}

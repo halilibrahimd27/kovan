@@ -1,0 +1,43 @@
+{
+  "name": "sentry",
+  "description": "Sentry: roles know errors are reported to Sentry, keep the SDK setup intact, and the Developer gets a skill for fixing a reported error.",
+  "detect": [
+    "sentry.properties",
+    ".sentryclirc",
+    {
+      "file": "package.json",
+      "contains": "@sentry/"
+    },
+    {
+      "file": "requirements.txt",
+      "contains": "sentry-sdk"
+    },
+    {
+      "file": "pyproject.toml",
+      "contains": "sentry-sdk"
+    },
+    {
+      "file": "pom.xml",
+      "contains": "io.sentry"
+    },
+    {
+      "file": "build.gradle",
+      "contains": "io.sentry"
+    }
+  ],
+  "tools": [],
+  "skills": {
+    "developer": [
+      "sentry-triage"
+    ],
+    "backend": [
+      "sentry-triage"
+    ],
+    "frontend": [
+      "sentry-triage"
+    ]
+  },
+  "notes": {
+    "*": "Errors from the running application are reported to Sentry. Keep the SDK setup intact, never change the DSN, the environment or the sampling unless the milestone asks, and never put secrets or personal data into events, breadcrumbs or tags."
+  }
+}

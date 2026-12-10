@@ -350,6 +350,16 @@ def check_crew(r, c, search, logged):
         level, word = ('ok', 'ready') if codex.get('installed') and codex.get('logged_in') is not False else \
             ('FAIL', 'not installed') if not codex.get('installed') else ('FAIL', 'not logged in (codex login)')
         r.line(level, 'roles on Codex: %s — Codex %s' % (', '.join(on_codex), word))
+    if options.get('plugins'):
+        from . import plugins
+        have = plugins.by_name()
+        gone = [n for n in options['plugins'] if n not in have]
+        tools = plugins.missing_tools(c)
+        level = 'warn' if gone or tools else 'ok'
+        r.line(level, 'plugins: %s%s%s' % (', '.join(options['plugins']),
+                                           ' — missing: %s' % ', '.join(gone) if gone else '',
+                                           ' — not on PATH: %s' % '; '.join('%s (%s)' % (k, ', '.join(v))
+                                                                             for k, v in tools.items()) if tools else ''))
     if not directory or not os.path.isdir(directory):
         r.line('FAIL', 'workspace %s does not exist' % (directory or '(none)'))
     else:
