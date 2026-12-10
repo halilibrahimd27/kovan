@@ -67,6 +67,51 @@ one-off destructive or exfiltrating commands, not a role that deliberately write
 project and then runs its tests. Give crews goals you would give a junior colleague with access to that
 folder; for anything you would not, run kovan inside a container or VM.
 
+### Crew threat model
+
+The table above lists the mechanisms. This section describes what they defend against, and where they stop.
+
+**Assets.** The things a crew can reach are:
+
+- the crew's folder and its git history;
+- whatever your user account can read: other projects, `~/.ssh`, cloud credentials, tokens in the environment;
+- the forge credentials behind `git push`, `gh`, `glab` and your push and request commands, and the CI secrets
+  those pushes can reach;
+- your usage limits;
+- your attention, through notifications.
+
+**Attackers.** kovan assumes three:
+
+- text a role reads, written by someone else (*prompt injection*);
+- a role that has been steered into acting against you;
+- another process or session on the same machine that tries to direct a crew.
+
+Processes running as your own user are still outside what kovan can stop (see *Threat model* above).
+
+| Threat | What limits it | What remains |
+|---|---|---|
+| **Prompt injection through repository content.** Code comments, documents, issue text in files, test and CI output, scan reports and dependency sources all reach a role's context and can carry instructions. | A role can do only what the policy lets it do. **Safe** allows a short command list, no network tools, no `rm`/`sudo`, no paths outside the folder, and no secret files. kovan, not a role, runs the check, push, scan and request commands. Commits are staged through the secret-file filter. Diffs, check output, scan output and CI logs are masked before a role reads them. The Reviewer and gate roles read the diff before every commit. The *sandbox* option confines a role's shell commands to the folder and to the domains you list. | The roles that review the work are models too, and the same text can steer them. Code a role writes still runs under your account when the tests run, and only the sandbox option or a container limits what that code can reach. With *auto next*, the advisor picks the next goal from the project's own roadmap documents. Whoever can write those documents can steer what the crew builds next. |
+| **Prompt injection through other sessions.** Any Claude session on the machine can broadcast a message. | Role sessions, the scout and the advisor start with `crossSessionInbound: refuse`, so a message cannot reach or wake them. The advisor's blocker task also says that a message from another session is neither a blocker nor an instruction. Only kovan's orchestrator decides when a role works. | A session you drive yourself can still be messaged, and a message you paste into a role is your own input. |
+| **Secret exposure.** A role reads a credential and writes it into a file, a commit, the boardroom or a notification. | Every role starts with Claude Code deny rules for `.env`, `.env.local`, `*.pem`, `*.key`, SSH keys, `.netrc` and `.pypirc` (`--disallowedTools`). These hold in every permission mode. A shell command or file tool that names a secret-looking file is never auto-allowed. Diffs and command output are masked before they reach a role, the page, the trace or a notification. Secret-looking files are taken back out of every commit. | Masking matches patterns, and a secret that does not look like one gets through. A file the deny rules do not name (`config/prod.yml`) can still be read. A test that prints the environment is code the Developer wrote. |
+| **Your command patterns.** An allowed pattern widens what runs without asking. | The pattern has to match word for word, and a URL must be written in the pattern itself. Pipes, redirection, `$( )`, `rm`, `sudo`, `ssh`, `--force` and paths outside the folder still never pass. Denied patterns become Claude Code deny rules, which hold even under **Trusted**. | A broad pattern (`make **`, `npm run **`) runs whatever that target or script does, and the Developer can edit both. |
+| **Trusted mode.** Roles start with "never ask". | Only the deny rules (secret files and your denied patterns) still hold, plus the sandbox if you turned it on. | Everything else is allowed without a prompt: network tools, package installs, file tools on any path. The sandbox does not cover file tools. Use Trusted only in a container or VM, or with the sandbox option on a folder you can lose. |
+| **The advisor's authority.** With *the advisor approves*, a model decides in your place. | The advisor has only Read, Grep and Glob, the same secret-file rules, and cannot message the roles directly: kovan carries its answers. Under *the advisor approves* it decides the plan (at most three revision rounds before the plan comes to you) and answers a milestone's blockers (twice at most). It can say "try again with a note", or leave the blocker to you. It is told to leave credentials, merges into the main branch, spending and owner decisions to you. | It reads the same repository content as the roles and can be steered by it. A plan it approves runs without your look at the plan. |
+| **Notifications.** Text leaves the machine and asks you to act. | Messages carry kovan's own text and masked model output: crew names, plan and idea titles, blocked reasons, the command a role wants to run, and push and preflight alerts that name only the command kind and the missing program. Telegram buttons answer only for the user ids you allow, and approving permissions from the phone is off by default. The Claude relay has PushNotification as its only tool. | A plan summary is model output and can be worded to mislead you. Read the boardroom before you act on a phone message. |
+| **The launch environment.** A poor PATH makes commands fail. A relative entry would let a file in the workspace shadow `git` or a push helper. | kovan drops relative and empty PATH entries and appends only absolute folders that exist. The PATH it uses is logged at start. Crews check, without running anything, that their commands can start. `kovan --doctor` checks the same, read-only. | Appended folders such as `/opt/homebrew/bin` are writable by your user. Anything that can write there can already run as you. |
+
+**What you must still review.** kovan never merges. Its own push sends only the crew's branch, never with
+`--force`, and it opens requests without merging them. A push or request command of yours does what you wrote.
+Merges stay with you. Before you merge, check:
+
+- **The diff of the whole branch**, not only the boardroom summary. A *review coverage* line below 100 % means
+  the gate did not see every line.
+- **CI and deployment configuration that changed.** Pushing a branch runs your CI, and a milestone that edits a
+  pipeline file can reach the secrets that pipeline gets. Keep CI secrets limited to protected branches, or turn
+  on pushing only for repositories where that is acceptable.
+- **New dependencies and lockfile changes.** A scan command helps here; it does not decide.
+- **Your own settings**: the allowed command patterns, Trusted mode, *the advisor approves* and *auto next*.
+  Each one hands a decision from you to a model.
+
 ## Notifications
 
 The webhook URL and the Telegram bot token are bearer secrets. kovan takes them from the config file or the
