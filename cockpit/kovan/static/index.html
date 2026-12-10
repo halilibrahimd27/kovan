@@ -1283,7 +1283,7 @@ function diffToasts(old,cur){
     toast((a?a.name:(m.from_name||'?'))+' → '+(b?b.name:(m.to_name||'?')),m.summary||plain(m.text).slice(0,140),m.to||m.from,'msg');}
   const was=new Map((old.crews||[]).map(c=>[c.id,c]));
   for(const c of cur.crews||[]){const p=was.get(c.id);if(!p)continue;
-    if(crewNeedsYou(c)&&(!crewNeedsYou(p)||p.phase!==c.phase||JSON.stringify(p.attention)!==JSON.stringify(c.attention)))toast('Crew '+c.name+' needs you',c.attention?roleName(c.attention.role)+': '+c.attention.summary:(c.reason||''),null,'ask');
+    if(crewNeedsYou(c)&&needKey(c)!==needKey(p))toast('Crew '+c.name+' needs you',c.attention?roleName(c.attention.role)+': '+c.attention.summary:(WAIT_PHASES.includes(c.phase)?c.reason:(c.alert||{}).body)||'',null,'ask');
     else if(c.phase==='done'&&p.phase!=='done')toast('Crew '+c.name+' is done',(c.progress||{}).done+' milestones');}
   const prev=new Map(old.sessions.map(o=>[o.sid,o]));
   for(const o of cur.sessions){const p=prev.get(o.sid);if(!p||o.place==='kovan')continue;
@@ -1723,8 +1723,10 @@ function initials(n){const base=String(n||'?').replace(/\([^)]*\)/g,' ').trim();
 function shortModel(m){return String(m||'').replace(/^claude-/,'').replace(/-\d{8}$/,'');}
 function phasePill(p){const[l,c]=PHASE[p]||[p,'idle'];return '<span class="pill '+c+'"><i></i>'+esc(l)+'</span>';}
 function crewOf(id){return ((S.d&&S.d.crews)||[]).find(c=>c.id===id)||null;}
+const WAIT_PHASES=['choosing','plan_review','milestone_review','blocked'];
 function crewNeedsYou(c){if(c.attention||c.alert)return true;if(c.busy==='advisor'&&(c.phase==='plan_review'||c.phase==='blocked'))return false;   // the advisor decides first
-  return ['choosing','plan_review','milestone_review','blocked'].includes(c.phase);}
+  return WAIT_PHASES.includes(c.phase);}
+function needKey(c){return crewNeedsYou(c)?JSON.stringify([WAIT_PHASES.includes(c.phase)?c.phase:null,c.attention||null,(c.alert||{}).id||null]):'';}
 function f1(n){return n.toFixed(1);}
 
 async function loadCrew(id,force){const c=crewOf(id);if(!c)return false;const have=S.crewDetail&&S.crewDetail.id===id?S.crewDetail.d:null;
@@ -1934,7 +1936,7 @@ function crewCard(c){const p=c.progress||{},cls=(PHASE[c.phase]||[])[1]||'';cons
     (c.goal||c.theme?'<p class="clamp c2 muted no-i18n" style="margin:0">'+esc(c.goal?plain(c.goal):tt('Ideas about:')+' '+c.theme)+'</p>':'')+
     '<div class="prog"><span class="progress"><i style="width:'+pct+'%"></i></span><span>'+(p.total?p.done+'/'+p.total+' milestones':c.mode==='ideas'&&!c.goal?'choosing what to build':'planning')+'</span></div>'+
     (c.current?'<div class="now"><span class="label">Now</span><span class="t">'+esc(c.current.title)+' · '+esc(c.busy||c.current.step||'')+(c.current.attempts?' (attempt '+(c.current.attempts+1)+')':'')+'</span></div>':'')+
-    (c.reason&&crewNeedsYou(c)&&c.phase!=='paused'?'<div class="why">'+esc(c.reason)+'</div>':'')+
+    (c.reason&&WAIT_PHASES.includes(c.phase)?'<div class="why">'+esc(c.reason)+'</div>':'')+
     (c.phase==='paused'&&c.resume_at?'<div class="now"><span class="label">'+esc(tt(c.pause_kind==='scheduled'?'Starts':'Next turn'))+'</span><span class="t no-i18n">'+esc(fmtShort(c.resume_at)+(PAUSE_T[c.pause_kind]?' — '+tt(PAUSE_T[c.pause_kind]):''))+'</span></div>':'')+
     (c.git&&c.git.unpushed?'<div class="why" style="color:var(--red)">⚠ '+esc(tt(c.git.unpushed+' milestone'+(c.git.unpushed===1?'':'s')+' not pushed'))+'</div>':'')+
     (c.last?'<div class="block"><div class="bh"><span class="label">'+esc(roleName(c.last.speaker))+(c.last.to?' → '+esc(roleName(c.last.to)):'')+'</span>'+relSpan(c.last.ts)+'</div><p class="clamp c2 no-i18n">'+esc(plain(c.last.text))+'</p></div>':'')+
@@ -2029,7 +2031,7 @@ function nextTurn(c){const o=c.options||{},adv=!!o.advisor,reading=c.busy==='adv
   if(c.phase==='done')return{cls:'',lead:'Finished',why:o.auto_next&&o.approver==='advisor'&&adv?'the advisor picks the next goal in the working hours':'waiting for the next goal'};
   if(c.phase==='stopped')return{cls:'',lead:'Stopped',why:''};
   if(reading&&(c.phase==='plan_review'||c.phase==='blocked'))return{cls:'wait',lead:'The advisor decides',why:c.phase==='plan_review'?'reading the plan':'looking at the blocker'};
-  if(c.attention||['choosing','plan_review','milestone_review','blocked'].includes(c.phase))return{cls:'ask',lead:'Waiting for you',why:c.attention?roleName(c.attention.role)+': '+(c.attention.summary||c.attention.tool||''):c.reason||''};
+  if(c.attention||WAIT_PHASES.includes(c.phase))return{cls:'ask',lead:'Waiting for you',why:c.attention?roleName(c.attention.role)+': '+(c.attention.summary||c.attention.tool||''):c.reason||''};
   const w=Object.entries(c.roles||{}).map(([k,x])=>[k,sess(x)]).find(([,x])=>x&&x.status==='working');
   const end=o.hours?workSpans(o.hours,Date.now(),Date.now()+86400000)[0]:null;
   return{cls:'busy',lead:'Working now',why:w?roleName(w[0]):c.busy?'running the '+c.busy+'…':'',end:end&&end[0]<=Date.now()+60000?end:null};}
@@ -2100,7 +2102,7 @@ function inboxItems(){const out=[];
 const WHO_T={you:'You decide',advisor:'The advisor decides',advisor_first:'The advisor reads first, then you'};
 function inboxHTML(){const it=inboxItems();if(!it.length)return'';const mine=it.filter(x=>x.who==='you'&&x.rank<3).length;
   return '<section class="inbox"><h2 class="section">Needs you · '+mine+(it.length>mine?' <span class="muted">· '+(it.length-mine)+' '+esc(tt('with the advisor or finished'))+'</span>':'')+'</h2><div class="box">'+it.map(x=>
-    '<div class="ib '+(x.who==='you'?'you':'adv')+'"><span class="hex">⬢</span><div class="ib-main"><b class="no-i18n">'+esc(x.c.name)+'</b><span class="ib-what">'+esc(x.what)+'</span>'+(x.why?'<span class="ib-why no-i18n" title="'+esc(x.why)+'">'+esc(clip1(x.why,220))+'</span>':'')+'</div>'+
+    '<div class="ib '+(x.who==='you'&&x.rank<3?'you':'adv')+'"><span class="hex">⬢</span><div class="ib-main"><b class="no-i18n">'+esc(x.c.name)+'</b><span class="ib-what">'+esc(x.what)+'</span>'+(x.why?'<span class="ib-why'+(x.rank>0?' no-i18n':'')+'" title="'+esc(x.why)+'">'+esc(clip1(x.why,220))+'</span>':'')+'</div>'+
     '<span class="ib-who">'+esc(WHO_T[x.who])+'</span>'+x.act+'</div>').join('')+'</div></section>';}
 
 const DAYS=[[0,'Mon'],[1,'Tue'],[2,'Wed'],[3,'Thu'],[4,'Fri'],[5,'Sat'],[6,'Sun']];

@@ -578,6 +578,14 @@ def build_crews(claude_home, now, m):
     for i, ms in enumerate(milestones[:2]):
         ms['usage'] = {'turns': 6 + i, 'in': 60, 'out': 9800 + 2300 * i, 'cache_read': 410000 + 90000 * i,
                        'cache_write': 52000, 'ms': (14 + 5 * i) * 60000, 'week_from': 58 + i, 'week_to': 59 + i}
+        ms['coverage'] = {'reviewer': {'prod': 100 - 8 * i, 'test': 90, 'prod_files': (3, 3), 'test_files': (2, 2)},
+                          'security': {'prod': 64 + 24 * i, 'test': None, 'prod_files': (2 + i, 3), 'test_files': (0, 2)}}
+    milestones[0]['commit_notes'] = {'security': 'Security auditor:\n- [low] parse.py:88: very long lines are split with '
+                                                 'one regex per cell'}
+    crew_notes = [{'ts': int(now - 20 * m), 'text': 'Keep the CLI help text under 20 lines.', 'role': 'reviewer',
+                   'delivered': False},
+                  {'ts': int(now - 12 * m), 'text': 'The hook must also run on .mdx files.', 'role': 'developer',
+                   'milestone': milestones[3]['id'], 'delivered': False}]
     usage = {'roles': {'planner': {'turns': 4, 'in': 30, 'out': 5200, 'cache_read': 180000, 'cache_write': 42000, 'ms': 260000},
                        'developer': {'turns': 6, 'in': 70, 'out': 17600, 'cache_read': 690000, 'cache_write': 88000, 'ms': 1900000},
                        'tester': {'turns': 2, 'in': 20, 'out': 3900, 'cache_read': 120000, 'cache_write': 21000, 'ms': 410000},
@@ -585,7 +593,9 @@ def build_crews(claude_home, now, m):
                        'security': {'turns': 2, 'in': 10, 'out': 1900, 'cache_read': 70000, 'cache_write': 18000, 'ms': 190000}},
              'planning': {'turns': 1, 'out': 2400}, 'context': {'planner': 38000, 'developer': 61000, 'tester': 29000,
                                                                  'reviewer': 33000, 'security': 27000},
-             'week_start': 58, 'five_start': 21}
+             'week_start': 58, 'five_start': 21,
+             'seen': {'five': 42, 'five_reset': int(now / 1000 + 2.4 * 3600), 'week': 61,
+                      'week_reset': int(now / 1000 + 3 * 86400), 'at': int(now / 1000)}}
     table = {'id': 'c7ab1e5f0', 'name': 'tablefmt', 'mode': 'goal', 'dir': table_dir, 'options': opts,
              'goal': crew_board(now, m)[0]['text'], 'theme': '', 'created_at': int(now - 95 * m), 'updated_at': int(now - 5.9 * m),
              'phase': 'building', 'reason': None, 'roles': roles, 'primed': {r: True for r in roles},
@@ -593,7 +603,7 @@ def build_crews(claude_home, now, m):
                                  'they are easy to test, and the CLI only does I/O.', 'stack': 'Python 3.9+, standard library, pytest',
                       'check_command': 'python3 -m pytest -q', 'milestones': milestones}, 'usage': usage,
              'ideas': [], 'current': 2, 'step': 'develop', 'wait': {'role': 'developer', 'step': 'develop', 'sent_at': (now - 5.8 * m) / 1000},
-             'feedback': None, 'plan_feedback': None, 'notes': [], 'board': crew_board(now, m), 'attention': None,
+             'feedback': None, 'plan_feedback': None, 'notes': crew_notes, 'board': crew_board(now, m), 'attention': None,
              'resume_at': None, 'paused_from': None, 'stats': {'turns': 16, 'checks': 3}, 'template': 'secure', 'team': team,
              'git': {'forge': 'github', 'base': 'main', 'branch': 'kovan/tablefmt', 'pr_url': 'https://github.com/example/tablefmt/pull/3'}}
     idea_board = [
