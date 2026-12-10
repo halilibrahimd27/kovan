@@ -848,6 +848,9 @@ const TR={
   'At the end of the working hours a running turn stops; the crew goes on where it stopped at the next start.':'Mesai bitince süren tur durur; ekip bir sonraki mesai başında kaldığı yerden sürer.',
   'Start at':'Başlama zamanı','empty = now':'boş = hemen','Weekly pause %':'Haftalık duraklama %','Usage pause % (5 hours)':'Kullanım duraklama % (5 saat)',
   'Allowed commands':'İzinli komutlar','one pattern per line; ** = any arguments; URLs must be written in the pattern':'her satıra bir desen; ** = herhangi argümanlar; adresler desende açıkça yazılmalı',
+  'Run the roles’ shell commands in Claude Code’s sandbox: writes only in the crew’s folder, network only to the domains below (set once, at creation)':'Rollerin kabuk komutları Claude Code’un yalıtımında (sandbox) çalışsın: yalnız ekibin klasörüne yazabilir, ağa yalnız aşağıdaki alan adlarıyla çıkar (yalnız oluştururken seçilir)',
+  'Sandbox domains':'Yalıtım alan adları','one per line or comma-separated; *.example.com for subdomains; empty = no network':'her satıra bir tane ya da virgülle; alt alan adları için *.example.com; boş = ağ yok',
+  'Sandbox':'Yalıtım (sandbox)','network only to':'ağ yalnız şunlara','no network':'ağ yok',
   'Denied commands':'Yasak komutlar','always ask you, even when allowed above':'yukarıda izinli olsa bile her zaman sana sorulur',
   'Branch':'Dal','optional, e.g. feature/m1-sso':'isteğe bağlı, örn. feature/m1-sso','Push command':'Push komutu','Request command':'İstek komutu','with a push command: opens the merge/pull request once, when the goal is done; {branch} {base} {title}, the body on stdin; prints the address':'push komutuyla birlikte: hedef bitince merge/pull request’i bir kez açar; {branch} {base} {title}, açıklama standart girdiden; adresi yazdırır','{branch} = the crew’s branch':'{branch} = ekibin dalı',
   'Commit trailer':'Commit imzası','added to every commit':'her commit’in sonuna eklenir','Idle command':'Boşta komutu','end of the day and at the end':'mesai bitince ve iş bitince',
@@ -1995,6 +1998,7 @@ function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows
   if(o.hours)rows.push(['Working hours',o.hours.days.map(d=>tt(DAYS[d][1])).join(' ')+' '+o.hours.start+'–'+o.hours.end]);
   rows.push(['Weekly pause','at '+(o.weekly_pause||95)+'% of the 7-day window']);
   if((o.allow||[]).length)rows.push(['Allowed commands','<code>'+o.allow.map(esc).join('</code><br><code>')+'</code>',1]);
+  if(o.sandbox)rows.push(['Sandbox',(o.egress||[]).length?tt('network only to')+' <code>'+o.egress.map(esc).join('</code> <code>')+'</code>':tt('no network'),1]);
   if((o.deny||[]).length)rows.push(['Denied commands','<code>'+o.deny.map(esc).join('</code><br><code>')+'</code>',1]);
   if(o.web)rows.push(['Web','every role']);
   rows.push(['Plan approved by',o.approver==='advisor'&&o.advisor?'the advisor (you only watch)':'you']);
@@ -2136,6 +2140,8 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
     '<label>Weekly pause %<input name="weekly_pause" type="number" min="50" max="100" value="'+(o.weekly_pause||95)+'"></label>'+(create?'':'<label>Usage pause % (5 hours)<input name="quota_pause" type="number" min="50" max="100" value="'+(o.quota_pause||90)+'"></label>')+'</div>';
   out+='<label>Allowed commands <small>one pattern per line; ** = any arguments; URLs must be written in the pattern</small><textarea name="allow" rows="4" spellcheck="false" placeholder="make **\ncurl ** http://127.0.0.1:18080* **">'+esc((o.allow||[]).join('\n'))+'</textarea></label>';
   out+='<label>Denied commands <small>always ask you, even when allowed above; with Trusted they are refused</small><textarea name="deny" rows="2" spellcheck="false" placeholder="docker compose ** config **">'+esc((o.deny||[]).join('\n'))+'</textarea></label>';
+  if(create)out+='<div class="toggles"><label class="opt"><input type="checkbox" name="sandbox"'+(o.sandbox?' checked':'')+'> '+esc(tt('Run the roles’ shell commands in Claude Code’s sandbox: writes only in the crew’s folder, network only to the domains below (set once, at creation)'))+'</label></div>'+
+    '<label>Sandbox domains <small>one per line or comma-separated; *.example.com for subdomains; empty = no network</small><textarea name="egress" rows="2" spellcheck="false" placeholder="registry.npmjs.org\npypi.org">'+esc((o.egress||[]).join('\n'))+'</textarea></label>';
   out+='<div class="row2">'+(create?'<label>Branch <small>optional, e.g. feature/m1-sso</small>'+inp('branch',o.branch,'')+'</label>':'')+'<label>Push command <small>{branch} = the crew’s branch</small>'+inp('push_command',o.push_command,'git push origin {branch}')+'</label></div>';
   out+='<label>Request command <small>with a push command: opens the merge/pull request once, when the goal is done; {branch} {base} {title}, the body on stdin; prints the address</small>'+inp('request_command',o.request_command,'')+'</label>';
   out+='<div class="row2"><label>Commit trailer <small>added to every commit</small>'+inp('commit_trailer',o.commit_trailer,'Co-Authored-By: …')+'</label><label>Idle command <small>end of the day and at the end</small>'+inp('idle_command',o.idle_command,'make down')+'</label></div>'+
@@ -2155,6 +2161,7 @@ function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts=
     hours:E('h_on').checked?{days:[...f.querySelectorAll('[name=h_day]:checked')].map(x=>+x.value),start:E('h_start').value,end:E('h_end').value}:null,
     allow:E('allow').value,deny:E('deny').value,push_command:E('push_command').value.trim(),request_command:E('request_command').value.trim(),commit_trailer:E('commit_trailer').value.trim(),idle_command:E('idle_command').value.trim(),
     scan_command:E('scan_command').value.trim(),report:E('report').checked});
+  if(E('sandbox')){out.sandbox=E('sandbox').checked;out.egress=E('egress').value;}
   const sid=E('a_sid').value;out.advisor=sid?{sid:sid==='fresh'?'':sid,name:(sid==='fresh'?tt('Advisor'):((S.d.sessions.find(x=>x.sid===sid)||{}).name||'Advisor')).slice(0,40),
     model:E('a_model').value.trim(),effort:E('a_effort').value,brief:E('a_brief').value.trim()}:null;
   if(out.advisor&&f.dataset.files)out.advisor.files=JSON.parse(f.dataset.files);
