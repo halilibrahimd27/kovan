@@ -367,6 +367,13 @@ to the role's and the milestone's usage, to the finance line after each mileston
 them only reads*) and to the Finance desk in the office. Every role's charter asks it to batch independent reads into
 one step.
 
+A charter line is read once, at the start of a long session. With **Remind a role when it reads one thing per
+request** (`batch_nudge`, off by default, in the crew's lean settings) a PostToolUse hook (`kovan/tripguard.py`) looks
+at the session's transcript after each read: when the four requests before it each made a single read-only call, the
+role is told so inside its turn, with the size of the context it is resending (*about 110k tokens now*), and asked to
+request what it still needs together. After a reminder the next waits twenty requests; subagent lines are not
+counted, and the hook prints nothing on any error. Compare the crew's `trips` before and after to see whether it pays.
+
 ### One goal after another
 
 With *the advisor approves* and **Next goal by the advisor** on, a crew does not stop when its goal is done: the

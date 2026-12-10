@@ -5,6 +5,7 @@ command patterns, the crew's own branch and push command, an advisor who reviews
 """
 import json
 import os
+import shlex
 import stat
 import tempfile
 import subprocess
@@ -793,6 +794,15 @@ class LeanCrewTests(CrewTestCase):
         self.assertEqual(len(arg), 1)
         return json.loads(arg[0][len('--settings='):])
 
+    def test_the_batching_reminder_is_a_hook_on_reads(self):
+        c = self.new(batch_nudge=True)
+        self.to_developer(c)
+        hook = self.settings(self.launch_of('Developer'))['hooks']['PostToolUse'][0]
+        self.assertEqual(hook['matcher'], 'Read|Grep|Glob|Bash')
+        self.assertIn('tripguard.py', hook['hooks'][0]['command'])
+        self.assertTrue(os.path.isfile(shlex.split(hook['hooks'][0]['command'])[1]))
+        self.assertIn('batch_nudge', crew.EDITABLE_OPTIONS)
+
     def test_roles_start_lean_and_the_developer_gets_the_scout(self):
         c = self.new(scout=True, tester=True)
         dev = self.to_developer(c)
@@ -801,6 +811,7 @@ class LeanCrewTests(CrewTestCase):
         hook = st['hooks']['PreToolUse'][0]
         self.assertEqual(hook['matcher'], 'Read')
         self.assertIn('readguard.py', hook['hooks'][0]['command'])
+        self.assertNotIn('PostToolUse', st['hooks'])             # the batching reminder is off unless asked for
         agents = [a for a in self.launch_of('Developer')['extra_args'] if a.startswith('--agents=')]
         scout = json.loads(agents[0][len('--agents='):])['scout']
         self.assertEqual((scout['model'], scout['tools']), ('sonnet', ['Read', 'Grep', 'Glob']))

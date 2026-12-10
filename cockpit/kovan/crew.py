@@ -65,6 +65,7 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'context_window': 200000,  # Claude Code summarises a role's context at this size (0 = its default)
                    'scout': True,           # a read-only session on a cheaper model briefs the Developer per milestone
                    'scout_model': 'sonnet',  # the scout's model (also the Developer's search helper)
+                   'batch_nudge': False,    # remind a role inside its turn when it reads one thing per request (tripguard.py)
                    # security scans and the shift report (see run_scans and shift_report)
                    'scan_command': '',      # kovan runs it before the security gate; its report goes to that role
                    'scan_timeout': 1800,
@@ -79,7 +80,7 @@ COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'eg
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
-                    'scout', 'scout_model', 'scan_command', 'scan_timeout', 'report'}
+                    'scout', 'scout_model', 'batch_nudge', 'scan_command', 'scan_timeout', 'report'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -748,17 +749,23 @@ def deny_rules(patterns):
     return rules
 
 
+def _hook_command(script):
+    return '%s %s' % (shlex.quote(sys.executable), shlex.quote(os.path.join(os.path.dirname(os.path.abspath(__file__)), script)))
+
+
 def role_settings(crew):
     """The Claude Code settings every role session (and the scout) starts with, as a --settings JSON value: the context
     ceiling, 5-minute cache writes, a cap on inline command output, the read guard (readguard.py) that answers a Read
-    of a whole large document with its outline, the crew's denied commands as deny rules, and for a sandboxed crew
-    the sandbox (sandbox_settings)."""
+    of a whole large document with its outline, with ``batch_nudge`` the reminder (tripguard.py) when a role reads one
+    thing per request, the crew's denied commands as deny rules, and for a sandboxed crew the sandbox
+    (sandbox_settings)."""
     settings = {'promptCacheTtl': ROLE_CACHE_TTL, 'bashOutputMaxChars': BASH_OUTPUT_CHARS,
                 'crossSessionInbound': 'refuse',     # other Claude sessions cannot message a role (or wake it up)
                 'hooks': {'PreToolUse': [{'matcher': 'Read', 'hooks': [{
-                    'type': 'command', 'timeout': 10,
-                    'command': '%s %s' % (shlex.quote(sys.executable),
-                                          shlex.quote(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'readguard.py')))}]}]}}
+                    'type': 'command', 'timeout': 10, 'command': _hook_command('readguard.py')}]}]}}
+    if crew['options'].get('batch_nudge'):
+        settings['hooks']['PostToolUse'] = [{'matcher': 'Read|Grep|Glob|Bash', 'hooks': [{
+            'type': 'command', 'timeout': 10, 'command': _hook_command('tripguard.py')}]}]
     window = int(crew['options'].get('context_window', DEFAULT_OPTIONS['context_window']) or 0)
     if window:
         settings['autoCompactWindow'] = window

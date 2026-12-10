@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.16.0 — 2026-12-10
+
+**Token economy: a batching reminder inside the turn**
+- **New crew option `batch_nudge`** (off by default; control room → lean settings). A PostToolUse hook
+  (`kovan/tripguard.py`) reads the tail of the role's transcript after every read. When the four requests before it
+  each made one read-only call, the role is told so inside its turn, with the size of the context every request
+  resends, and asked to request the rest together. The next reminder waits twenty requests; the reminder itself sits
+  in the transcript, so the hook keeps no state. It ignores subagent lines and the request still being written, and
+  prints nothing on any error.
+- Checked with Claude Code: in a chain of single reads the reminder arrived after the fifth read, and the model sent
+  its next reads in one message. Replayed over a real Developer session (324 requests, 233 of them a single read, 70%
+  of those in runs of five or more) it would have fired 12 times, about 70 tokens each; the hook takes about 25 ms.
+- Off by default so the night that measures the 0.15.0 charter line stays clean; the crew's `trips` before and after
+  show whether the reminder pays.
+
 ## 0.15.1 — 2026-12-10
 
 **Office: names match the people**

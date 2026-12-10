@@ -865,6 +865,7 @@ const TR={
   'Context ceiling':'Bağlam tavanı','Claude Code default':'Claude Code varsayılanı','a role’s context is summarised at this size':'bir rolün bağlamı bu boyutta özetlenir',
   'The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)':'Kâşif her kilometre taşından önce Geliştiriciye özet hazırlar (projeyi daha ucuz bir model okur; Geliştirici ona arama da yaptırabilir)',
   'Scout model':'Kâşif modeli','Scout':'Kâşif','brief':'taş özeti','reads the project and briefs the Developer (cheaper model)':'projeyi okur, Geliştiriciye özet hazırlar (daha ucuz model)',
+  'Remind a role inside its turn when it reads one thing per request (every request sends its whole context again)':'Bir rol her istekte tek şey okuyorsa turun içinde hatırlat (her istek bütün bağlamı yeniden gönderir)','batching reminder':'toplu okuma hatırlatması',
   'Context ceiling and scout':'Bağlam tavanı ve kâşif','before every milestone':'her kilometre taşından önce','off':'kapalı','summarised at':'şu boyutta özetlenir:',
   'always ask you, even when allowed above; with Trusted they are refused':'yukarıda izinli olsa bile sana sorulur; Güvenilir kipte reddedilir',
   'Advisor brief':'Danışmanın görevi','what it should check; optional':'neye bakacağı; isteğe bağlı',
@@ -2009,7 +2010,7 @@ function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows
   const roles=Object.keys(Object.assign({},m,ef));if(roles.length)rows.push(['Models',roles.map(k=>esc(roleName(k))+': <code>'+esc([m[k]||tt('default'),ef[k]].filter(Boolean).join(' · '))+'</code>').join('<br>'),1]);
   rows.push(['Fresh sessions',o.fresh?'every milestone':'no']);
   const cwv=o.context_window==null?200000:o.context_window;
-  rows.push(['Context ceiling and scout',(cwv?tt('summarised at')+' '+Math.round(cwv/1000)+'k':tt('Claude Code default'))+' · '+tt('Scout')+': '+(o.scout===false?tt('off'):(o.scout_model||'sonnet')+', '+tt('before every milestone'))]);
+  rows.push(['Context ceiling and scout',(cwv?tt('summarised at')+' '+Math.round(cwv/1000)+'k':tt('Claude Code default'))+' · '+tt('Scout')+': '+(o.scout===false?tt('off'):(o.scout_model||'sonnet')+', '+tt('before every milestone'))+(o.batch_nudge?' · '+tt('batching reminder'):'')]);
   if(o.hours)rows.push(['Working hours',o.hours.days.map(d=>tt(DAYS[d][1])).join(' ')+' '+o.hours.start+'–'+o.hours.end]);
   rows.push(['Weekly pause','at '+(o.weekly_pause||95)+'% of the 7-day window']);
   if((o.allow||[]).length)rows.push(['Allowed commands','<code>'+o.allow.map(esc).join('</code><br><code>')+'</code>',1]);
@@ -2147,7 +2148,8 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
   const cw=o.context_window==null?200000:o.context_window;
   out+='<div class="row3"><label>Context ceiling <small>a role’s context is summarised at this size</small><select name="context_window">'+[[0,tt('Claude Code default')],[150000,'150k'],[200000,'200k'],[300000,'300k'],[500000,'500k']].map(([v,l])=>'<option value="'+v+'"'+(cw===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>'+
     '<label>Scout model'+'<input name="scout_model" list="model-list" value="'+esc(o.scout_model||'sonnet')+'" autocomplete="off" spellcheck="false"></label></div>'+
-    '<div class="toggles"><label class="opt"><input type="checkbox" name="scout"'+(o.scout!==false?' checked':'')+'> The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)</label></div>';
+    '<div class="toggles"><label class="opt"><input type="checkbox" name="scout"'+(o.scout!==false?' checked':'')+'> The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)</label>'+
+    '<label class="opt"><input type="checkbox" name="batch_nudge"'+(o.batch_nudge?' checked':'')+'> Remind a role inside its turn when it reads one thing per request (every request sends its whole context again)</label></div>';
   out+='<label class="opt"><input type="checkbox" name="h_on"'+(h?' checked':'')+'> Work only during working hours</label><div class="days">'+DAYS.map(([d,l])=>'<label><input type="checkbox" name="h_day" value="'+d+'"'+((h?h.days:[0,1,2,3,4]).includes(d)?' checked':'')+'>'+esc(tt(l))+'</label>').join('')+
     '<input name="h_start" type="time" value="'+esc(h?h.start:'09:00')+'" style="width:auto"><span>–</span><input name="h_end" type="time" value="'+esc(h?h.end:'17:00')+'" style="width:auto"></div><small class="muted">At the end of the working hours a running turn stops; the crew goes on where it stopped at the next start.</small>'+
     '<div class="toggles"><label class="opt"><input type="checkbox" name="report"'+(o.report!==false?' checked':'')+'> A report when each shift ends: what was done, commits and the branch link, usage (board and notifications)</label></div>';
@@ -2172,7 +2174,7 @@ function c_scheduled(o){return o&&o.start_at&&o.start_at>Date.now();}
 function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts={};
   f.querySelectorAll('[name^="m_"]').forEach(i=>{if(i.value.trim())models[i.name.slice(2)]=i.value.trim();});
   f.querySelectorAll('[name^="e_"]').forEach(i=>{if(i.value)efforts[i.name.slice(2)]=i.value;});
-  Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,
+  Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,batch_nudge:E('batch_nudge').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,
     hours:E('h_on').checked?{days:[...f.querySelectorAll('[name=h_day]:checked')].map(x=>+x.value),start:E('h_start').value,end:E('h_end').value}:null,
     allow:E('allow').value,deny:E('deny').value,push_command:E('push_command').value.trim(),request_command:E('request_command').value.trim(),commit_trailer:E('commit_trailer').value.trim(),idle_command:E('idle_command').value.trim(),
     scan_command:E('scan_command').value.trim(),report:E('report').checked});

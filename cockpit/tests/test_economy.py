@@ -1,6 +1,8 @@
 """Round trips: which tool calls only read, and how a session counts the requests of a turn."""
+import json
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
@@ -63,3 +65,71 @@ class TripTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TripGuardTests(unittest.TestCase):
+    """The PostToolUse reminder (tripguard.py) on transcripts shaped like Claude Code's: one line per content block."""
+
+    def setUp(self):
+        from kovan import tripguard
+        self.tg = tripguard
+
+    def msg(self, mid, *calls, ctx=0, side=False):
+        lines = []
+        for name, inp in calls:
+            d = {'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'name': name, 'input': inp}]}}
+            if ctx:
+                d['message']['usage'] = {'input_tokens': 10, 'cache_read_input_tokens': ctx, 'cache_creation_input_tokens': 0}
+            if side:
+                d['isSidechain'] = True
+            lines.append(json.dumps(d))
+            lines.append(json.dumps({'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'x'}]}}))
+        return lines
+
+    def reads(self, n, start=0, ctx=90000):
+        out = []
+        for i in range(start, start + n):
+            out += self.msg('m%d' % i, ('Bash', {'command': 'sed -n %d,%dp a.py' % (i, i + 40)}), ctx=ctx)
+        return out
+
+    def answer(self, lines, tool='Read', inp=None):
+        return self.tg.decide({'tool_name': tool, 'tool_input': inp or {'file_path': 'a.py'}}, lines)
+
+    def test_a_run_of_single_reads_gets_one_reminder_with_the_context_size(self):
+        self.assertIsNone(self.answer(self.reads(4)))           # 3 finished single reads before the current one
+        out = self.answer(self.reads(5))
+        text = out['hookSpecificOutput']['additionalContext']
+        self.assertEqual(out['hookSpecificOutput']['hookEventName'], 'PostToolUse')
+        self.assertIn('last 4 requests each made a single read', text)
+        self.assertIn('about 90k tokens now', text)
+        self.assertTrue(text.startswith(self.tg.MARK))
+
+    def test_parallel_work_and_edits_break_the_run(self):
+        lines = self.reads(3) + self.msg('p', ('Read', {'file_path': 'a.py'}), ('Read', {'file_path': 'b.py'})) + self.reads(4, 10)
+        self.assertIsNone(self.answer(lines))                    # only 3 single reads after the parallel request
+        lines = self.reads(3) + self.msg('e', ('Edit', {'file_path': 'a.py'})) + self.reads(4, 10)
+        self.assertIsNone(self.answer(lines))
+        self.assertIsNone(self.answer(self.reads(8), tool='Edit', inp={'file_path': 'a.py'}))   # the current call works
+        self.assertIsNone(self.answer(self.reads(8), tool='Bash', inp={'command': 'make test'}))
+
+    def test_a_reminder_waits_quiet_requests_before_the_next(self):
+        mark = json.dumps({'type': 'attachment', 'attachment': {'type': 'hook_additional_context',
+                                                                 'content': [self.tg.MARK + '. Your last 4 …']}})
+        lines = self.reads(5) + [mark] + self.reads(self.tg.QUIET - 1, 5)
+        self.assertIsNone(self.answer(lines))
+        self.assertIsNotNone(self.answer(lines + self.reads(2, 100)))
+
+    def test_subagent_lines_are_not_the_role_s_requests(self):
+        lines = []
+        for i in range(6):
+            lines += self.msg('s%d' % i, ('Read', {'file_path': 'x'}), side=True)
+        self.assertIsNone(self.answer(lines + self.reads(2)))
+
+    def test_a_cut_tail_and_a_broken_transcript_fail_open(self):
+        path = os.path.join(tempfile.mkdtemp(prefix='kovan-tripguard-'), 't.jsonl')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(['{"broken'] + self.reads(6)) + '\n')
+        lines = self.tg.tail(path, size=os.path.getsize(path) - 3)
+        self.assertNotIn('{"broken', lines[0])
+        self.assertIsNotNone(self.answer(lines))
+        self.assertIsNone(self.answer(['not json', '{"type": "assistant"}']))

@@ -14,7 +14,7 @@ OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar',
              'max_attempts': 'deneme sayısı', 'milestone_approval': 'kilometre taşı onayı', 'policy': 'izinler',
              'push_command': 'push komutu', 'request_command': 'istek komutu', 'auto_next': 'sıradaki hedef', 'trace': 'izleme kaydı', 'commit_trailer': 'commit imzası', 'advisor': 'danışman', 'start_at': 'başlama saati',
              'replan': 'yeniden planlama', 'approver': 'plan onayı', 'context_window': 'bağlam tavanı', 'scout': 'kâşif',
-             'scout_model': 'kâşif modeli'}
+             'scout_model': 'kâşif modeli', 'batch_nudge': 'toplu okuma hatırlatması'}
 
 
 def _role(m, group=1):
