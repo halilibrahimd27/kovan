@@ -430,8 +430,10 @@ their model, task, tokens and turns; type a note there and it reaches that role 
 starts a new crew (name, goal, folder, template) or gives a finished crew its next goal; the detailed options stay
 in the control room. The light follows your clock, from morning sun to the lamps at night.
 
-Names are yours to change: click a name on a card to rename that person, and ⚙ sets your own name and the cat's
-(she is called Mır Mır until you decide otherwise). Names stay in the browser. *Tour* plays a short made-up crew
+Names are yours to change: click a name on a card to rename that person, and ⚙ sets your own name, your character's
+hair and the cat's name (she is called Mır Mır until you decide otherwise). A character's name and look come from one
+choice, so a woman gets a woman's name and a man a man's; type a name kovan knows, such as Fatma or Mehmet, and the
+character changes to match. Names stay in the browser. *Tour* plays a short made-up crew
 through the same rules when you want to see it without spending usage.
 
 The office uses [three.js](https://threejs.org) (MIT), bundled in `kovan/static/vendor/` and served from kovan

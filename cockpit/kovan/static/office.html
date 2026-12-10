@@ -156,7 +156,9 @@ const TX = {
   cancel: ['Vazgeç', 'Cancel'], start: ['Başlat', 'Start'], save: ['Kaydet', 'Save'], created: ['Ekip kuruldu, iş başlıyor', 'Crew created, work starts'],
   setTitle: ['Ofis ayarları', 'Office settings'], setBoss: ['Adın (etiketlerde ve konuşmalarda)', 'Your name (on tags and in talk)'],
   setCat: ['Kedinin adı', 'The cat’s name'], setHello: ['Hoş geldin! Sana nasıl seslenelim?', 'Welcome! What should we call you?'],
-  setReset: ['Çalışan adlarını sıfırla', 'Reset employee names'], why: ['Neden?', 'Why?'], feedbackQ: ['Ne değişsin?', 'What should change?'],
+  setReset: ['Çalışan adlarını sıfırla', 'Reset employee names'], setLook: ['Senin karakterinin saçı', 'Your character’s hair'],
+  look_short: ['Kısa', 'Short'], look_curly: ['Kıvırcık', 'Curly'], look_buzz: ['Çok kısa', 'Buzz cut'], look_beard: ['Kısa ve sakallı', 'Short with a beard'],
+  look_long: ['Uzun', 'Long'], look_bun: ['Topuz', 'Bun'], look_ponytail: ['At kuyruğu', 'Ponytail'], look_bob: ['Küt', 'Bob'], why: ['Neden?', 'Why?'], feedbackQ: ['Ne değişsin?', 'What should change?'],
   answerQ: ['Yanıtın:', 'Your answer:'], tourName: ['Tanıtım: iki adımlı doğrulama', 'Tour: two-step sign-in'],
   aboutBoss: ['Sensin. İşi sen verirsin, son kararı sen verirsin.', 'That is you. You give the jobs and make the final calls.'],
   aboutGm: ['Patrondan işi alır, ekibi kurar, PM’e verir; karar gerekince patrona gelir.', 'Takes the job from the boss, sets up the crew, hands it to the PM; comes to you when a decision is needed.'],
@@ -211,18 +213,43 @@ async function api(path, body) {
 
 /* ================= settings (names) ================= */
 const PREF_KEY = 'kovan.office.v1';
-const PREF = Object.assign({ boss: '', cat: '', names: {} }, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
+const PREF = Object.assign({ boss: '', cat: '', names: {}, auto: {}, look: 'short' }, JSON.parse(localStorage.getItem(PREF_KEY) || '{}'));
 const savePref = () => localStorage.setItem(PREF_KEY, JSON.stringify(PREF));
-const NAME_POOL = ['Ayşe', 'Mert', 'Elif', 'Can', 'Deniz', 'Zeynep', 'Burak', 'Ece', 'Selin', 'Emre', 'Defne', 'Kerem', 'Ada', 'Arda', 'Nehir',
-  'Barış', 'İrem', 'Onur', 'Ceren', 'Tolga', 'Sena', 'Kaan', 'Melis', 'Efe', 'Yağmur', 'Umut', 'Duru', 'Ozan', 'Asya', 'Cem', 'Ilgaz', 'Lale',
-  'Eren', 'Pelin', 'Batu', 'Derin', 'Alp', 'Nil', 'Sarp', 'Gece', 'Toprak', 'Eylül', 'Berk', 'Su', 'Doruk', 'Ela', 'Mira', 'Rüzgar'];
+// v2: a character's name and look come from one choice; v1 drew names without looking, so its names start over
+if (PREF.v !== 2) { PREF.names = {}; PREF.auto = {}; PREF.v = 2; savePref(); }
+const NAMES = {
+  f: ['Ayşe', 'Elif', 'Zeynep', 'Ece', 'Selin', 'Defne', 'Ada', 'Nehir', 'İrem', 'Ceren', 'Sena', 'Melis', 'Yağmur', 'Duru', 'Asya',
+    'Lale', 'Pelin', 'Eylül', 'Nil', 'Ela', 'Mira', 'Beril', 'Damla', 'Merve', 'Buse', 'Gizem', 'Ezgi', 'Cansu', 'İpek', 'Aslı', 'Burcu',
+    'Esra', 'Dilara', 'Naz', 'Ilgın', 'Bade'],
+  m: ['Mert', 'Can', 'Burak', 'Emre', 'Kerem', 'Arda', 'Barış', 'Onur', 'Tolga', 'Kaan', 'Efe', 'Ozan', 'Cem', 'Eren', 'Batu', 'Alp',
+    'Sarp', 'Berk', 'Doruk', 'Kuzey', 'Yiğit', 'Emir', 'Furkan', 'Oğuz', 'Selim', 'Serkan', 'Hakan', 'Volkan', 'Murat', 'Kemal', 'Tuna',
+    'Baran', 'Çağan', 'Koray', 'Levent'],
+};
+// names you might type: recognised (any case) so they decide the look, but never handed out automatically
+const KNOWN = {
+  f: ['Fatma', 'Emine', 'Hatice', 'Zehra', 'Meryem', 'Şeyma', 'Büşra', 'Kübra', 'Tuğba', 'Özge', 'Hande', 'Gamze', 'Sibel', 'Derya', 'Seda',
+    'Ebru', 'Hülya', 'Gül', 'Sevgi', 'Aylin', 'Leyla', 'Sinem', 'Tuba', 'Rabia', 'Hilal', 'Betül', 'Yasemin', 'Dilek', 'Arzu', 'Filiz', 'Nihan',
+    'Gonca', 'Melek', 'Songül', 'Funda', 'Emma', 'Olivia', 'Sarah', 'Anna', 'Maria', 'Laura', 'Julia', 'Sophie', 'Emily', 'Kate', 'Lisa',
+    'Mary', 'Grace', 'Alice', 'Chloe'],
+  m: ['Mehmet', 'Mustafa', 'Ahmet', 'Ali', 'Hüseyin', 'Hasan', 'İbrahim', 'İsmail', 'Osman', 'Yusuf', 'Ömer', 'Kadir', 'Recep', 'Erdem',
+    'Gökhan', 'Sinan', 'Uğur', 'Tamer', 'Cengiz', 'Orhan', 'Yavuz', 'Taner', 'Tarık', 'Metin', 'John', 'James', 'David', 'Michael', 'Tom',
+    'Daniel', 'Robert', 'Peter', 'Paul', 'Mark', 'George', 'Jack', 'Ben'],
+};
+const low = s => s.toLocaleLowerCase('tr');
+const KNOWN_F = new Set([...NAMES.f, ...KNOWN.f].map(low)), KNOWN_M = new Set([...NAMES.m, ...KNOWN.m].map(low));
+const genderOfName = n => { const w = low(String(n || '').trim().split(/\s+/)[0]); return KNOWN_F.has(w) ? 'f' : KNOWN_M.has(w) ? 'm' : null; };
+// a name you gave decides the look when it is a known name; otherwise the character's own draw does
+const genderFor = key => genderOfName(PREF.names[key]) || (rng(key + '#g')() < 0.5 ? 'f' : 'm');
 function nameFor(key) {
   if (PREF.names[key]) return PREF.names[key];
-  const used = new Set(Object.values(PREF.names)), r = rng(key);
-  let i = Math.floor(r() * NAME_POOL.length), name = null;
-  for (let k = 0; k < NAME_POOL.length; k++) { const n = NAME_POOL[(i + k) % NAME_POOL.length]; if (!used.has(n)) { name = n; break; } }
-  name = name || NAME_POOL[i] + ' ' + (used.size + 1);
-  PREF.names[key] = name; savePref();
+  const pool = NAMES[genderFor(key)];
+  if (pool.includes(PREF.auto[key])) return PREF.auto[key];
+  const used = new Set([...Object.values(PREF.names), ...Object.entries(PREF.auto).filter(([k]) => k !== key).map(([, n]) => n)]);
+  const i = Math.floor(rng(key)() * pool.length);
+  let name = null;
+  for (let k = 0; k < pool.length && !name; k++) if (!used.has(pool[(i + k) % pool.length])) name = pool[(i + k) % pool.length];
+  name = name || pool[i] + ' ' + (used.size + 1);
+  PREF.auto[key] = name; savePref();
   return name;
 }
 const bossName = () => PREF.boss || t('boss');
@@ -424,7 +451,6 @@ let pickables = [], PEOPLE = [];
 function makePerson(id, o) {
   const r = rng(id), pick = a => a[Math.floor(r() * a.length)];
   const skin = o.skin || pick(SKINS), hair = o.hair || pick(HAIRS), pants = pick(PANTS);
-  const style = o.hairStyle || pick(['short', 'long', 'bun', 'curly', 'short', 'long']);
   const root = new THREE.Group(); world.add(root);
   const body = new THREE.Group(); root.add(body);
   const mk = (geo, color, x, y, z, parent, shadow = true) => { const m = add(geo, color, x, y, z, parent, shadow); m.userData.pid = id; pickables.push(m); return m; };
@@ -437,18 +463,13 @@ function makePerson(id, o) {
     return { thigh, knee };
   });
   const upper = new THREE.Group(); upper.position.y = 0.9; body.add(upper);
-  mk(new THREE.CapsuleGeometry(0.19, 0.3, 4, 10), o.shirt, 0, 0.3, 0, upper).scale.set(1.12, 1, 0.8);
+  const torso = mk(new THREE.CapsuleGeometry(0.19, 0.3, 4, 10), o.shirt, 0, 0.3, 0, upper);
   mk(CYL(0.1, 0.12, 0.05, 10), darker(o.shirt, 0.8), 0, 0.6, 0, upper, false);
   if (o.tie) mk(B(0.06, 0.26, 0.02), o.tie, 0, 0.4, 0.155, upper, false);
   const head = new THREE.Group(); head.position.y = 0.66; upper.add(head);
   mk(CYL(0.06, 0.06, 0.1, 8), skin, 0, 0.02, 0, head, false);
   mk(SPH(0.15, 16, 12), skin, 0, 0.17, 0, head);
-  const hm = (geo, x, y, z) => mk(geo, hair, x, y, z, head, false);
-  hm(SPH(0.161, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.36), 0, 0.17, 0);
-  if (style === 'curly') { for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; hm(SPH(0.065, 8, 6), Math.cos(a) * 0.12, 0.27 + (i % 2) * 0.03, Math.sin(a) * 0.11 - 0.02); } }
-  else hm(SPH(0.159, 16, 8, Math.PI, Math.PI, 0, Math.PI * (style === 'long' ? 0.78 : 0.6)), 0, 0.17, -0.004);
-  if (style === 'long') hm(B(0.27, 0.22, 0.07), 0, 0.0, -0.11);
-  if (style === 'bun') hm(SPH(0.07, 10, 8), 0, 0.31, -0.1);
+  const hairG = new THREE.Group(); head.add(hairG);
   for (const s of [-1, 1]) mk(SPH(0.021, 8, 6), 0x23222b, 0.055 * s, 0.19, 0.137, head, false);
   mk(B(0.05, 0.012, 0.01), 0x8a4b4b, 0, 0.115, 0.145, head, false);
   if (o.glasses) { for (const s of [-1, 1]) mk(new THREE.TorusGeometry(0.035, 0.007, 5, 14), 0x2b2a33, 0.055 * s, 0.19, 0.152, head, false); mk(B(0.04, 0.008, 0.008), 0x2b2a33, 0, 0.19, 0.155, head, false); }
@@ -466,11 +487,42 @@ function makePerson(id, o) {
   el.querySelector('i').style.background = hex(o.dot || o.shirt);
   const lab = new CSS2DObject(el); lab.position.y = 1.32; upper.add(lab);
   const p = { id, kind: 'person', root, body, upper, head, legs, arms, paper, cup, el, bub: el.querySelector('.bub'), nameEl: el.querySelector('span'),
+    torso, hairG, hairColor: hair, hairMeshes: [], gender: null, style: null,
     anim: 'sit', path: [], spot: null, dest: null, faceAngle: null, ph: r() * 6, speed: 2.2, want: null, errand: false,
     pose: { th: [0, 0], kn: [0, 0], ar: [0, 0], arz: [0, 0], by: 0, lean: 0, head: 0, hy: 0 }, info: o.info || {} };
   el.querySelector('.nm').addEventListener('click', () => select(p));
+  dress(p, o.gender || 'm', o.hairStyle);
   PEOPLE.push(p); return p;
 }
+const LOOKS = ['short', 'curly', 'buzz', 'beard', 'long', 'bun', 'ponytail', 'bob'];
+const STYLES = { f: ['long', 'bun', 'ponytail', 'bob', 'long'], m: ['short', 'curly', 'short', 'buzz', 'beard'] };
+// the hair (and the shoulders) of a look: rebuilt in place when a character's name changes to one of the other pool
+function dress(p, gender, style) {
+  style = style || STYLES[gender][Math.floor(rng(p.id + '#' + gender)() * STYLES[gender].length)];
+  if (p.gender === gender && p.style === style) return;
+  for (const m of p.hairMeshes) p.hairG.remove(m);
+  pickables = pickables.filter(m => !p.hairMeshes.includes(m));
+  p.hairMeshes = []; p.gender = gender; p.style = style;
+  const hm = (geo, x, y, z) => { const m = add(geo, p.hairColor, x, y, z, p.hairG, false); m.userData.pid = p.id; pickables.push(m); p.hairMeshes.push(m); return m; };
+  const back = cover => hm(SPH(0.159, 16, 8, Math.PI, Math.PI, 0, Math.PI * cover), 0, 0.17, -0.004);
+  hm(SPH(0.161, 16, 8, 0, Math.PI * 2, 0, Math.PI * (style === 'buzz' ? 0.3 : 0.36)), 0, 0.17, 0);
+  if (style === 'curly') { for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; hm(SPH(0.065, 8, 6), Math.cos(a) * 0.12, 0.27 + (i % 2) * 0.03, Math.sin(a) * 0.11 - 0.02); } }
+  else if (style !== 'buzz') back(style === 'long' ? 0.8 : style === 'bob' ? 0.7 : 0.6);
+  if (style === 'long') { hm(B(0.28, 0.3, 0.07), 0, -0.04, -0.11); for (const s of [-1, 1]) hm(B(0.05, 0.32, 0.1), 0.14 * s, 0.03, 0.0); }
+  if (style === 'bob') for (const s of [-1, 1]) hm(B(0.05, 0.14, 0.15), 0.14 * s, 0.11, 0.0);
+  if (style === 'bun') hm(SPH(0.075, 10, 8), 0, 0.32, -0.08);
+  if (style === 'ponytail') { hm(SPH(0.055, 8, 6), 0, 0.3, -0.11); hm(new THREE.CapsuleGeometry(0.045, 0.2, 3, 8), 0, 0.18, -0.2).rotation.x = 0.5; }
+  if (style === 'bun' || style === 'ponytail') for (const s of [-1, 1]) hm(B(0.04, 0.17, 0.05), 0.135 * s, 0.1, 0.07);   // locks in front of the ears read from the front
+  if (gender === 'f') {   // lips and lashes: the cue that survives the isometric angle and any hair style
+    const fm = (geo, color, x, y, z) => { const m = add(geo, color, x, y, z, p.hairG, false); m.userData.pid = p.id; pickables.push(m); p.hairMeshes.push(m); return m; };
+    fm(B(0.056, 0.017, 0.012), 0xc65b6a, 0, 0.115, 0.148);
+    for (const s of [-1, 1]) fm(B(0.034, 0.009, 0.006), 0x23222b, 0.062 * s, 0.213, 0.136).rotation.z = -0.35 * s;
+  }
+  if (style === 'beard') { hm(B(0.2, 0.08, 0.06), 0, 0.075, 0.115); hm(B(0.09, 0.02, 0.02), 0, 0.135, 0.148); back(0.6); }
+  p.torso.scale.set(gender === 'f' ? 1.0 : 1.14, 1, gender === 'f' ? 0.78 : 0.82);
+}
+const bossGender = () => STYLES.f.includes(PREF.look) ? 'f' : 'm';      // shoulders follow the hair you chose
+function restyle(p) { const key = nameKey(p); if (key && p.kind === 'person') dress(p, genderFor(key)); }
 // CSS2D labels leave the DOM only when the label object itself is removed, not an ancestor
 function dropLabels(obj) { obj.traverse(o => { if (o.isCSS2DObject) o.element.remove(); }); }
 function removePerson(p) { dropLabels(p.root); clearTimeout(p._bt); world.remove(p.root); PEOPLE = PEOPLE.filter(q => q !== p); pickables = pickables.filter(m => m.userData.pid !== p.id); if (sel === p) select(null); }
@@ -760,11 +812,11 @@ const TEAMS = new Map();          // crew id -> { view, pod, members: Map(role -
 function staffInfo(key) { return { key, role: t(key), about: t('about' + key[0].toUpperCase() + key.slice(1)) }; }
 function createStaff() {
   STAFF = {
-    boss: makePerson('boss', { shirt: ROLE_SHIRT.boss, hairStyle: 'short', info: staffInfo('boss') }),
-    gm: makePerson('gm', { shirt: ROLE_SHIRT.gm, tie: 0xf2b63d, hairStyle: 'short', glasses: true, info: staffInfo('gm') }),
-    devops: makePerson('devops', { shirt: ROLE_SHIRT.devops, phones: true, info: staffInfo('devops') }),
-    fin: makePerson('fin', { shirt: ROLE_SHIRT.fin, glasses: true, info: staffInfo('fin') }),
-    muh: makePerson('muh', { shirt: ROLE_SHIRT.muh, info: staffInfo('muh') }),
+    boss: makePerson('boss', { shirt: ROLE_SHIRT.boss, gender: bossGender(), hairStyle: PREF.look || 'short', info: staffInfo('boss') }),
+    gm: makePerson('gm', { shirt: ROLE_SHIRT.gm, tie: 0xf2b63d, gender: genderOfName(PREF.names['staff:gm']) || 'm', hairStyle: genderOfName(PREF.names['staff:gm']) ? null : 'short', glasses: true, info: staffInfo('gm') }),
+    devops: makePerson('devops', { shirt: ROLE_SHIRT.devops, phones: true, gender: genderFor('staff:devops'), info: staffInfo('devops') }),
+    fin: makePerson('fin', { shirt: ROLE_SHIRT.fin, glasses: true, gender: genderFor('staff:fin'), info: staffInfo('fin') }),
+    muh: makePerson('muh', { shirt: ROLE_SHIRT.muh, gender: genderFor('staff:muh'), info: staffInfo('muh') }),
   };
   STAFF.boss.desk = L.bossSeat.desk; STAFF.boss.home = L.bossSeat.home;
   STAFF.gm.desk = L.gmSeat.desk; STAFF.gm.home = L.gmSeat.home; STAFF.gm.visit = L.gmSeat.visit;
@@ -776,12 +828,13 @@ function createStaff() {
 }
 function refreshNames() {
   STAFF.boss.nameEl.textContent = '👑 ' + bossName();
-  STAFF.gm.nameEl.textContent = nameFor('staff:gm') === 'Kovan' ? 'Kovan' : PREF.names['staff:gm'];
-  for (const k of ['devops', 'fin', 'muh']) STAFF[k].nameEl.textContent = nameFor('staff:' + k);
+  STAFF.gm.nameEl.textContent = PREF.names['staff:gm'] || 'Kovan';
+  if (genderOfName(PREF.names['staff:gm'])) dress(STAFF.gm, genderOfName(PREF.names['staff:gm'])); else dress(STAFF.gm, 'm', 'short');
+  for (const k of ['devops', 'fin', 'muh']) { STAFF[k].nameEl.textContent = nameFor('staff:' + k); restyle(STAFF[k]); }
+  dress(STAFF.boss, bossGender(), PREF.look || 'short');
   CAT.nameEl.textContent = '🐈 ' + catName();
-  for (const team of TEAMS.values()) for (const [role, p] of team.members) p.nameEl.textContent = nameFor(team.view.id + ':' + role);
+  for (const team of TEAMS.values()) for (const [role, p] of team.members) { p.nameEl.textContent = nameFor(team.view.id + ':' + role); restyle(p); }
 }
-if (!PREF.names['staff:gm']) { PREF.names['staff:gm'] = 'Kovan'; savePref(); }
 
 function rolesOf(c) {
   const r = ['planner', 'developer', 'reviewer'];
@@ -797,7 +850,7 @@ function roleTitle(team, role) {
 }
 function teamPerson(team, role, seat) {
   const id = team.view.id + ':' + role, shirt = ROLE_SHIRT[role] || 0x6d7f99, r = rng(id);
-  const p = makePerson(id, { shirt, glasses: r() < 0.25, phones: role === 'developer' && r() < 0.5,
+  const p = makePerson(id, { shirt, glasses: r() < 0.25, phones: role === 'developer' && r() < 0.5, gender: genderFor(id),
     info: { key: role, team: team.view.id, about: TX['about' + role[0].toUpperCase() + role.slice(1)] ? t('about' + role[0].toUpperCase() + role.slice(1)) : ((team.view.team || []).find(y => y.key === role) || {}).about || '' } });
   p.desk = seat.desk; p.home = seat.home; p.visit = seat.visit; p.role = role; p.team = team;
   p.nameEl.textContent = nameFor(id);
@@ -1194,10 +1247,11 @@ function closeDlg() { $('#veil').style.display = 'none'; }
 $('#veil').addEventListener('click', e => { if (e.target.id === 'veil') closeDlg(); });
 function settingsDlg(hello) {
   openDlg('<h2>' + esc(hello ? t('setHello') : t('setTitle')) + '</h2><label>' + esc(t('setBoss')) + '<input id="sBoss" maxlength="24"></label>' +
+    '<label>' + esc(t('setLook')) + '<select id="sLook">' + LOOKS.map(k => '<option value="' + k + '">' + esc(t('look_' + k)) + '</option>').join('') + '</select></label>' +
     '<label>' + esc(t('setCat')) + '<input id="sCat" maxlength="24"></label><div class="acts"><button id="sReset">' + esc(t('setReset')) + '</button><span style="flex:1"></span><button class="pri" id="sSave">' + esc(t('save')) + '</button></div>');
-  $('#sBoss').value = PREF.boss; $('#sCat').value = catName(); $('#sBoss').focus();
-  $('#sSave').onclick = () => { PREF.boss = $('#sBoss').value.trim().slice(0, 24); PREF.cat = $('#sCat').value.trim().slice(0, 24); savePref(); refreshNames(); closeDlg(); };
-  $('#sReset').onclick = () => { PREF.names = { 'staff:gm': 'Kovan' }; savePref(); refreshNames(); fillCard(); };
+  $('#sBoss').value = PREF.boss; $('#sCat').value = catName(); $('#sLook').value = PREF.look || 'short'; $('#sBoss').focus();
+  $('#sSave').onclick = () => { PREF.boss = $('#sBoss').value.trim().slice(0, 24); PREF.cat = $('#sCat').value.trim().slice(0, 24); PREF.look = $('#sLook').value; savePref(); refreshNames(); closeDlg(); };
+  $('#sReset').onclick = () => { PREF.names = {}; PREF.auto = {}; savePref(); refreshNames(); fillCard(); };
 }
 $('#settings').onclick = () => settingsDlg(false);
 let TPLS = [];
@@ -1329,7 +1383,7 @@ function frame(raw, draw = true) {
 renderer.setAnimationLoop(() => frame(clock.getDelta()));
 
 await refresh();
-if (Q.has('sim')) window.__office = { VIEWS, TEAMS, sync: () => sync() };   // test hook for the headless checks
+if (Q.has('sim')) window.__office = { VIEWS, TEAMS, staff: () => STAFF, NAMES, sync: () => sync() };   // test hook for the headless checks
 try { const es = new EventSource('/api/events'); es.onmessage = e => { try { const d = JSON.parse(e.data); if (d.type === 'crew' || d.type === 'changed') soon(); } catch { /* not ours */ } }; } catch { /* polling below */ }
 setInterval(refresh, 6000);
 if (!PREF.boss && !Q.has('sim') && !Q.has('auto')) settingsDlg(true);

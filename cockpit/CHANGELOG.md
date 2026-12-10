@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.1 — 2026-12-10
+
+**Office: names match the people**
+- A character's name and look now come from one choice. Women get women's names and hair (long, bun, ponytail, bob,
+  with lips and lashes that read from the office camera), men get men's names and hair (short, curly, very short,
+  bearded). Before, names were drawn without looking at the character.
+- A name you type decides the look when kovan knows it (any case, Turkish and English first names); other names keep
+  the character as it is.
+- ⚙ has a new setting for your own character's hair; kovan does not guess it from your name.
+- Employee names start over once. The old version kept the names it drew together with the names you typed, so both
+  are reset; your own name and the cat's stay.
+
 ## 0.15.0 — 2026-12-10
 
 **Token economy: round trips**

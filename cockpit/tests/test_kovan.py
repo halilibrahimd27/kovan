@@ -312,6 +312,22 @@ class HttpTests(unittest.TestCase):
                     '/static/vendor/', '/static/index.html', '/static/vendor/three.module.min.js/x'):
             self.assertEqual(self.raw_get(bad)[0], 404, bad)
 
+    def test_office_name_lists_never_share_a_name_across_genders(self):
+        # a name decides the character's look, so no name may sit in both lists
+        import re
+        html = open(os.path.join(os.path.dirname(server.__file__), 'static', 'office.html'), encoding='utf-8').read()
+        lists = {}
+        for block in ('NAMES', 'KNOWN'):
+            body = re.search(r'const %s = \{(.*?)\n\};' % block, html, re.S).group(1)
+            for g in ('f', 'm'):
+                names = re.findall(r"'([^']+)'", re.search(r'\b%s: \[(.*?)\]' % g, body, re.S).group(1))
+                lists.setdefault(g, []).extend(n.lower() for n in names)
+                if block == 'NAMES':
+                    self.assertGreaterEqual(len(names), 30, g)   # enough for unique names in a full office
+        self.assertEqual(set(lists['f']) & set(lists['m']), set())
+        self.assertEqual(len(lists['f']), len(set(lists['f'])))
+        self.assertEqual(len(lists['m']), len(set(lists['m'])))
+
     def test_summary_names_the_role_whose_turn_is_running(self):
         crews = {c['name']: c for c in self.get_json('/api/state')[1]['crews']}
         self.assertEqual(crews['tablefmt']['turn']['role'], 'developer')
