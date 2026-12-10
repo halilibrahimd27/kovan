@@ -1549,8 +1549,8 @@ class Crews:
         self.revision += 1
         self.reindex()
         server.BUS.publish({'type': 'crew', 'id': crew['id']})
-        if self.read_only:
-            return
+        if self.read_only or self.items.get(crew['id']) is not crew:
+            return                  # (a background step that ends after you deleted the crew must not bring it back)
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
         if crew['id'] in self.inline_board:
             # The first save after an upgrade: the whole board goes to the board file, then the JSON without it.
@@ -1579,7 +1579,7 @@ class Crews:
         return os.path.join(self.dir, crew_id + '.board.jsonl')
 
     def append_board(self, crew, entry):
-        if self.read_only:
+        if self.read_only or self.items.get(crew['id']) is not crew:
             return
         try:
             os.makedirs(self.dir, mode=0o700, exist_ok=True)

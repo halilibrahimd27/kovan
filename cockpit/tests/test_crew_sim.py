@@ -657,6 +657,16 @@ class RegressionTests(unittest.TestCase):
         sim.restart()
         self.assertEqual((sim.crew['phase'], sim.crew['goal'], sim.crew['name']), ('planning', 'The next goal.', 'Renamed crew'))
 
+    def test_a_deleted_crew_stays_deleted(self):
+        # A background step that ended after you deleted the crew saved it again: it came back on the next start.
+        sim = self.sim()
+        self.hold_until_job(sim, 'crew-commit')
+        cid = sim.crew['id']
+        sim.crews.act(cid, 'delete')
+        sim.run_jobs()
+        self.assertEqual([f for f in os.listdir(os.path.join(sim.state, 'crews')) if f.startswith(cid)], [])
+        self.assertNotIn(cid, SimCrews(sim, sim.state).items)
+
     def test_stopping_a_paused_crew_clears_the_pause(self):
         sim = self.sim(start_at=int((local(0, '10:00', BASE) + 3 * HOUR) * 1000))
         self.assertEqual(sim.crew['pause_kind'], 'scheduled')
