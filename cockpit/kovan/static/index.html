@@ -592,6 +592,73 @@ dialog .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 a.btn,a.btn:visited{color:var(--text);text-decoration:none;display:inline-flex;align-items:center}
 .kv a,.notify-line a{color:var(--accent);text-decoration:none}.kv a:hover,.notify-line a:hover{text-decoration:underline}
 .ck.warn{color:var(--wait)}
+.ck.dim{color:var(--faint);font-weight:500}.ck.low{color:var(--wait)}
+.ck.flag{background:color-mix(in srgb,var(--red) 15%,transparent);border-radius:999px;padding:1px 8px}
+/* the time strip (crew page): working hours, usage windows and the pause over the next 24 hours */
+.tstrip{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 16px 8px;margin-bottom:14px}
+.ts-head{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:13.5px}
+.ts-head .ts-lead{font-weight:700}.ts-head .ts-lead.busy{color:var(--busy)}.ts-head .ts-lead.wait{color:var(--wait)}.ts-head .ts-lead.ask{color:var(--ask)}.ts-head .ts-lead.bad{color:var(--red)}
+.ts-head .btn{margin-left:auto}
+.ts-lanes{position:relative;margin-top:6px}
+.ts-lbl{position:absolute;font-size:11px;white-space:nowrap;color:var(--muted);transform:translateX(-50%);line-height:16px}
+.ts-lbl.right{transform:translateX(-100%)}.ts-lbl.left{transform:none}
+.ts-lbl b{font-weight:650;color:var(--text)}
+.ts-bar{position:relative;height:14px;border-radius:7px;background:var(--panel2);overflow:hidden}
+.ts-on{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--busy) 30%,transparent)}
+.ts-pause{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--wait) 45%,transparent) 0 5px,transparent 5px 10px)}
+.ts-mark{position:absolute;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:var(--c,var(--muted))}
+.ts-now{position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent)}
+.ts-ticks{position:relative;height:16px;font-size:10.5px;color:var(--faint);font-variant-numeric:tabular-nums}
+.ts-ticks span{position:absolute;top:2px;transform:translateX(-50%)}
+.ts-foot{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;color:var(--muted);align-items:center;margin-top:2px}
+.ts-foot .bar{display:inline-block;width:46px;height:5px;border-radius:3px;background:var(--panel2);overflow:hidden;vertical-align:middle;margin:0 2px}
+.ts-foot .bar i{display:block;height:100%;background:var(--busy)}.ts-foot .bar i.mid{background:var(--wait)}.ts-foot .bar i.high{background:var(--red)}
+.ts-foot .sw{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:4px;vertical-align:0}
+.ts-foot .sw.on{background:color-mix(in srgb,var(--busy) 30%,transparent)}.ts-foot .sw.pause{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--wait) 55%,transparent) 0 3px,transparent 3px 6px)}
+.ts-foot .legend{margin-left:auto;color:var(--faint)}
+/* commits that did not reach the server */
+.banner.bad{border:1px solid color-mix(in srgb,var(--red) 50%,var(--line));background:color-mix(in srgb,var(--red) 9%,var(--panel));color:var(--text);margin-bottom:14px;max-width:none}
+.banner.bad b.t{color:var(--red)}
+/* waiting notes */
+.notes-q{display:flex;flex-direction:column}
+.nq{padding:9px 12px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
+.nq:last-child{border-bottom:0}
+.nq-to{font-size:11.5px;font-weight:650;color:var(--c)}.nq-to .rel{font-weight:400;color:var(--faint);margin-left:4px}
+.nq-txt{grid-column:1/-1;font-size:13px;overflow-wrap:anywhere}
+.nq-when{grid-column:1/-1;font-size:11.5px;color:var(--faint)}.nq-when.never{color:var(--wait)}
+.nq .link{font-size:11.5px;align-self:start}
+/* one inbox across crews */
+.inbox{margin-bottom:18px}
+.inbox .box{display:flex;flex-direction:column}
+.ib{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:2px 12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+.ib:last-child{border-bottom:0}
+.ib .hex{font-size:15px}
+.ib-main{min-width:0}.ib-main b{font-size:13.5px}.ib-what{font-weight:600;margin-left:6px}.ib.you .ib-what{color:var(--ask)}
+.ib-why{display:block;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib-who{font-size:11.5px;font-weight:650;border-radius:999px;padding:1px 9px;white-space:nowrap;background:var(--panel2);color:var(--muted)}
+.ib.you .ib-who{background:color-mix(in srgb,var(--ask) 14%,transparent);color:var(--ask)}
+.ib.adv .ib-who{background:color-mix(in srgb,#7f9a2f 18%,transparent);color:color-mix(in srgb,#7f9a2f 70%,var(--text))}.ib.adv .ib-what{color:var(--muted)}
+/* boardroom: collapse the table into a strip; a single column on a phone */
+.table-wrap{position:relative}
+.tcollapse{position:absolute;right:20px;top:2px;z-index:3;border:1px solid transparent;background:none;color:var(--faint);cursor:pointer;font-size:12px;padding:2px 8px;border-radius:7px}
+
+.tcollapse:hover{color:var(--text);background:var(--panel2)}
+.mstat{display:none}
+@media (max-width:640px){
+  .mstat{display:flex;flex-direction:column;gap:6px;font-size:13px;padding:4px 0 8px;max-height:46vh;overflow:auto}
+  .room #room-table .stage,.room #room-table .seat-row,.room #room-table .sr-now,.room #room-table .tcollapse{display:none}
+  .mstat .ms-line{font-weight:650}.mstat .now-who{font-weight:650}.mstat .now-txt{color:var(--muted)}
+  .mstat .pipe-mini{justify-content:flex-start;margin:0}
+  .mstat .mrole{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:0 8px;align-items:baseline;padding:4px 0;border-top:1px solid var(--line)}
+  .mstat .mrole[data-open]{cursor:pointer}
+  .mstat .mrole i{width:9px;height:9px;border-radius:50%;background:var(--c);display:inline-block;opacity:.45}
+  .mstat .mrole.busy i{opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,var(--busy) 30%,transparent)}.mstat .mrole.ask i{opacity:1;box-shadow:0 0 0 3px color-mix(in srgb,var(--ask) 35%,transparent)}
+  .mstat .mrole small{color:var(--faint);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .board-grid .rooms{max-height:22vh}
+  .room-head .acts{flex-wrap:wrap}
+  .ib{grid-template-columns:auto minmax(0,1fr)}.ib-who,.ib .btn{grid-column:2;justify-self:start}
+  .ts-foot .legend{margin-left:0}
+}
 @media (max-width:1100px){.crew-cols{grid-template-columns:1fr}}
 @media (max-width:860px){.board-grid{grid-template-columns:1fr;grid-template-rows:auto 1fr}.rooms{border-right:0;border-bottom:1px solid var(--line);max-height:30vh}
   .room-head,.stream,.speak,.table-wrap{padding-left:12px;padding-right:12px}.crews-head{flex-direction:column}.crews-head .btn{margin-left:0}
@@ -962,6 +1029,28 @@ const TR={
   'Stop this crew?':'Bu ekip durdurulsun mu?','The working role is interrupted and the crew stops. Its sessions, commits and boardroom stay; you can delete it later.':'Çalışan rol kesilir ve ekip durur. Oturumları, commit’leri ve toplantı odası kalır; sonra silebilirsin.',
   'kovan forgets the crew and its boardroom. The workspace, its commits and the role sessions’ transcripts stay on disk.':'kovan ekibi ve toplantı odasını unutur. Çalışma alanı, commit’leri ve rol oturumlarının kayıtları diskte kalır.',
   'Also close its running role sessions':'Çalışan rol oturumlarını da kapat','Crew deleted':'Ekip silindi','Could not delete it':'Silinemedi',
+  // crew page: time strip, evidence, waiting notes, inbox; boardroom strip
+  'Next turn':'Sıradaki tur','Starts':'Başlangıç','until you resume it':'sen sürdürene dek','Finished':'Bitti',
+  'the advisor picks the next goal in the working hours':'danışman sıradaki hedefi çalışma saatlerinde seçer','waiting for the next goal':'sıradaki hedefi bekliyor',
+  'The advisor decides':'Danışman karar veriyor','reading the plan':'planı okuyor','looking at the blocker':'engele bakıyor','Working now':'Şu an çalışıyor',
+  'outside working hours':'çalışma saatleri dışında','scheduled start':'zamanlanmış başlangıç',
+  'starts':'başlar','resumes':'devam','5h window resets':'5 saatlik pencere sıfırlanır','weekly window resets':'haftalık pencere sıfırlanır','working hours end':'çalışma saatleri biter',
+  'The 5-hour usage window':'5 saatlik kullanım penceresi','The weekly usage window':'Haftalık kullanım penceresi','the crew’s last reading':'ekibin son okuması',
+  'pauses at':'duraklama eşiği','resets':'sıfırlanma','until the working hours end':'çalışma saatleri bitene dek','now':'şimdi',
+  'working hours':'çalışma saatleri','no working hours: any time':'çalışma saati yok: her zaman','paused':'duraklatıldı',
+  'Non-blocking findings the earlier milestones left; the closing milestone records them before the goal closes.':'Önceki kilometre taşlarının bıraktığı engellemeyen bulgular; kapanış taşı hedef kapanmadan önce bunları kayda geçirir.',
+  'The commit reached the server.':'Commit sunucuya ulaştı.','pushed':'push edildi','pushing again…':'yeniden push ediliyor…','not pushed':'push edilmedi',
+  'The commit is only in the local branch; kovan pushes again when the crew pauses and when a shift starts.':'Commit yalnız yerel dalda; kovan ekip duraklayınca ve vardiya başlayınca yeniden push eder.',
+  'No push configured: the commit stays in the local repository.':'Push ayarlı değil: commit yerel depoda kalır.','local commit':'yerel commit',
+  'the commits are only in the local branch':'commit’ler yalnız yerel dalda','kovan pushes again when the crew pauses and when a shift starts.':'kovan ekip duraklayınca ve vardiya başlayınca yeniden push eder.',
+  'waiting note':'bekleyen not','Withdraw':'Geri çek','Withdraw the note before any role gets it':'Not bir role ulaşmadan geri çek','Withdraw this note?':'Bu not geri çekilsin mi?',
+  'No role has received it yet. It leaves the queue; the boardroom keeps a line saying it was withdrawn.':'Henüz hiçbir rol almadı. Sıradan çıkar; toplantı odasında geri çekildiğini söyleyen bir satır kalır.',
+  'Note withdrawn':'Not geri çekildi','Could not withdraw the note':'Not geri çekilemedi',
+  'with the advisor or finished':'danışmanda ya da bitmiş','Continue to the next milestone':'Sonraki kilometre taşına geç','Blocked':'Takıldı',
+  'Commits are not reaching the server':'Commit’ler sunucuya ulaşmıyor','Finished — give it the next goal':'Bitti — sıradaki hedefi ver',
+  'Open →':'Aç →','Review the plan →':'Planı incele →','See the ideas →':'Fikirleri gör →',
+  'You decide':'Sen karar verirsin','The advisor reads first, then you':'Önce danışman okur, sonra sen',
+  'Show the whole table':'Masanın tamamını göster','Collapse the table into a strip':'Masayı şeride indir','Expand':'Genişlet','Collapse':'Daralt',
   'Note delivered':'Not iletildi','Note queued':'Not sıraya alındı','The working role got it right away.':'Çalışan rol hemen aldı.','It goes into the next task.':'Sıradaki göreve eklenecek.',
   'Note sent to the swarm':'Not swarm’a gönderildi','The next agent step for this project reads it.':'Bu projenin sıradaki ajan adımı okuyacak.','Could not send it':'Gönderilemedi',
   'Plan approved':'Plan onaylandı','Project paused':'Proje duraklatıldı','Project resumed':'Proje sürdürüldü','Done':'Tamam','The swarm refused':'Swarm reddetti',
@@ -997,6 +1086,8 @@ const TR_RX=[
   [/^attempt (\d+) of (\d+)$/,'deneme $1/$2'],
   [/^(.*) · (develop|test|check|review|commit|replan|diff)( \(attempt (\d+)\))?$/,(m,a,s,_,n)=>a+' · '+({develop:'geliştirme',test:'test',check:'denetim',review:'inceleme',commit:'commit',replan:'yeniden plan',diff:'fark'}[s])+(n?' (deneme '+n+')':'')],
   [/^(\d+) need you$/,'$1 seni bekliyor'],
+  [/^Needs you · (\d+)$/,'Seni bekleyenler · $1'],[/^Waiting notes · (\d+)$/,'Bekleyen notlar · $1'],
+  [/^(\d+) carried findings?$/,'$1 devreden bulgu'],[/^(\d+) milestones? not pushed$/,'$1 kilometre taşı push edilmedi'],
   [/^\+ (\d+) more closed sessions$/,'+ $1 kapalı oturum daha'],
   [/^Crew (.+) needs you$/,'$1 ekibi seni bekliyor'],[/^Crew (.+) is done$/,'$1 ekibi bitirdi'],[/^(\d+) milestones$/,'$1 kilometre taşı'],
   [/^(.+) needs your answer$/,'$1 cevabını bekliyor'],[/^(.+) \((.+)\) replied$/,'$1 ($2) cevap verdi'],[/^(.+) replied$/,'$1 cevap verdi'],[/^(.+) hit an error$/,'$1 hata aldı'],[/^(.+) closed$/,'$1 kapandı'],
@@ -1192,7 +1283,7 @@ function diffToasts(old,cur){
     toast((a?a.name:(m.from_name||'?'))+' → '+(b?b.name:(m.to_name||'?')),m.summary||plain(m.text).slice(0,140),m.to||m.from,'msg');}
   const was=new Map((old.crews||[]).map(c=>[c.id,c]));
   for(const c of cur.crews||[]){const p=was.get(c.id);if(!p)continue;
-    if(crewNeedsYou(c)&&(!crewNeedsYou(p)||p.phase!==c.phase||JSON.stringify(p.attention)!==JSON.stringify(c.attention)))toast('Crew '+c.name+' needs you',c.attention?roleName(c.attention.role)+': '+c.attention.summary:(c.reason||''),null,'ask');
+    if(crewNeedsYou(c)&&needKey(c)!==needKey(p))toast('Crew '+c.name+' needs you',c.attention?roleName(c.attention.role)+': '+c.attention.summary:(WAIT_PHASES.includes(c.phase)?c.reason:(c.alert||{}).body)||'',null,'ask');
     else if(c.phase==='done'&&p.phase!=='done')toast('Crew '+c.name+' is done',(c.progress||{}).done+' milestones');}
   const prev=new Map(old.sessions.map(o=>[o.sid,o]));
   for(const o of cur.sessions){const p=prev.get(o.sid);if(!p||o.place==='kovan')continue;
@@ -1632,7 +1723,10 @@ function initials(n){const base=String(n||'?').replace(/\([^)]*\)/g,' ').trim();
 function shortModel(m){return String(m||'').replace(/^claude-/,'').replace(/-\d{8}$/,'');}
 function phasePill(p){const[l,c]=PHASE[p]||[p,'idle'];return '<span class="pill '+c+'"><i></i>'+esc(l)+'</span>';}
 function crewOf(id){return ((S.d&&S.d.crews)||[]).find(c=>c.id===id)||null;}
-function crewNeedsYou(c){return ['choosing','plan_review','milestone_review','blocked'].includes(c.phase)||!!c.attention;}
+const WAIT_PHASES=['choosing','plan_review','milestone_review','blocked'];
+function crewNeedsYou(c){if(c.attention||c.alert)return true;if(c.busy==='advisor'&&(c.phase==='plan_review'||c.phase==='blocked'))return false;   // the advisor decides first
+  return WAIT_PHASES.includes(c.phase);}
+function needKey(c){return crewNeedsYou(c)?JSON.stringify([WAIT_PHASES.includes(c.phase)?c.phase:null,c.attention||null,(c.alert||{}).id||null]):'';}
 function f1(n){return n.toFixed(1);}
 
 async function loadCrew(id,force){const c=crewOf(id);if(!c)return false;const have=S.crewDetail&&S.crewDetail.id===id?S.crewDetail.d:null;
@@ -1687,7 +1781,7 @@ function crewRoom(c){
   const seats=['you'].concat(c.options&&c.options.advisor?['advisor']:[],roles,['finance','kovan']).map(seat);
   const entries=h?h.board.map(e=>({id:e.id,ts:e.ts,speaker:e.speaker,to:e.to,kind:e.kind,text:e.text})):null;
   const paused=c.phase==='paused',fin=c.phase==='done'||c.phase==='stopped';
-  const acts=bfilterChips()+tsizeBtn()+(fin?'':'<button class="btn small" data-crew-act="'+(paused?'resume':'pause')+'" data-id="'+c.id+'">'+(paused?'▶ Resume':'❚❚ Pause')+'</button>')+'<button class="btn small" data-crew="'+c.id+'">Milestones & settings</button>';
+  const acts=bfilterChips('crew:'+c.id,h?h.board.length:0)+tsizeBtn()+(fin?'':'<button class="btn small" data-crew-act="'+(paused?'resume':'pause')+'" data-id="'+c.id+'">'+(paused?'▶ Resume':'❚❚ Pause')+'</button>')+'<button class="btn small" data-crew="'+c.id+'">Milestones & settings</button>';
   const note=c.phase==='paused'&&c.resume_at?(c.pause_kind==='scheduled'?(LANG==='tr'?'başlama: ':'starts '):(LANG==='tr'?'devam: ':'resumes '))+fmtAt(c.resume_at):'';
   return{key:'crew:'+c.id,title:c.name,icon:'⬢',crew:c,detail:h,note,sub:c.goal||(c.theme?tt('Ideas about:')+' '+c.theme:''),pill:phasePill(c.phase),seats,entries,acts,
     need:h?needHTML(c,h,true):'',
@@ -1718,7 +1812,9 @@ function seatRow(R){   // the small table: one row of seats and the latest words
   const who=lastE?((R.map[lastE.speaker]||{}).name||lastE.speakerName||roleName(lastE.speaker)):'',to=lastE&&lastE.to?((R.map[lastE.to]||{}).name||lastE.toName||roleName(lastE.to)):'';
   return '<div class="seat-row">'+R.seats.map(s=>'<div class="sr'+(s.busy?' busy':'')+(s.ask?' ask':'')+(s.away?' away':'')+(lastE&&s.key===lastE.speaker?' talking':'')+'"'+(s.sid?' data-open="'+s.sid+'"':'')+' style="--c:'+s.color+'" title="'+esc(s.name+(s.role?' — '+tt(s.role):'')+(s.meta?' · '+s.meta:''))+'"><div class="av3">'+esc(initials(s.name))+'</div><div class="nm3 no-i18n">'+esc(clip1(s.name,16))+'</div></div>').join('')+'</div>'+
     (lastE?'<div class="sr-now no-i18n"><b>'+esc(who+(to?' → '+to:''))+'</b> '+esc(clip1(plain(lastE.text),180))+'</div>':'');}
-function tableSVG(R){
+function collapseBtn(){const s=tsize()==='s';return '<button class="tcollapse" data-tcollapse title="'+esc(tt(s?'Show the whole table':'Collapse the table into a strip'))+'">'+(s?'▾ ':'▴ ')+'<span>'+esc(tt(s?'Expand':'Collapse'))+'</span></button>';}
+function tableSVG(R){return mobileStatus(R)+(R.seats.length?collapseBtn():'')+tableBody(R);}
+function tableBody(R){
   const seats=R.seats,n=seats.length;if(!n)return'';
   if(tsize()==='s')return seatRow(R);
   // Seats sit on an ellipse; every label hangs below its seat, so the bottom edge keeps room for three lines.
@@ -1750,6 +1846,15 @@ function tableSVG(R){
   return '<div class="stage" style="width:'+W+'px;height:'+H+'px"><svg class="arcs" viewBox="0 0 '+W+' '+H+'" aria-hidden="true"><defs><marker id="tk-end" viewBox="0 0 10 10" refX="8" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto"><path d="M0 1L10 5L0 9z" fill="'+lastCol+'"/></marker></defs>'+arcs+'</svg>'+
     '<div class="oval" style="width:'+f1(ow)+'px;height:'+f1(oh)+'px"><div class="oval-in">'+mid+'</div></div>'+st+'</div>';}
 function clip1(s,n){s=String(s||'');return s.length>n?s.slice(0,n-1)+'…':s;}
+function mobileStatus(R){   // shown instead of the table at 640 px and less (CSS)
+  const c=R.crew,lastE=(R.entries||[])[R.entries&&R.entries.length-1];let h='';
+  if(c&&c.current){const steps=crewSteps(c),at=steps.findIndex(x=>x[0]===(c.current.step||'develop'));
+    h+='<div class="ms-line no-i18n">'+esc((c.progress?((c.progress.done+1)+'/'+c.progress.total+' · '):'')+c.current.title)+'</div><div class="pipe-mini">'+steps.map((x,j)=>'<span class="'+(j<at?'done':j===at?'now':'')+'">'+esc(tt(x[1]))+'</span>').join('')+'</div>';}
+  if(R.note)h+='<div class="now-txt no-i18n">'+esc(R.note)+'</div>';
+  if(lastE){const who=(R.map[lastE.speaker]||{}).name||lastE.speakerName||roleName(lastE.speaker),to=lastE.to?((R.map[lastE.to]||{}).name||lastE.toName||roleName(lastE.to)):'';
+    h+='<div class="no-i18n"><span class="now-who" style="color:'+((R.map[lastE.speaker]||{}).color||roleColor(lastE.speaker))+'">'+esc(who+(to?' → '+to:''))+'</span> <span class="now-txt">'+esc(clip1(plain(lastE.text),200))+'</span></div>';}
+  h+=R.seats.map(s=>'<div class="mrole'+(s.busy?' busy':'')+(s.ask?' ask':'')+'" style="--c:'+s.color+'"'+(s.sid?' data-open="'+s.sid+'"':'')+'><i></i><b class="no-i18n">'+esc(s.name)+'</b>'+((s.role||s.meta)?'<small>'+(s.role?'<span>'+esc(tt(s.role))+'</span>':'')+(s.meta?'<span class="no-i18n"> · '+esc(s.meta)+'</span>':'')+'</small>':'')+'</div>').join('');
+  return '<div class="mstat">'+h+'</div>';}
 /* the table's size: large (default), full (watch the meeting) or small (read the conversation) */
 const TSIZES=['l','f','s'],TSIZE_T={l:'Large table',f:'Full table',s:'Small table'};
 function tsize(){const v=store('kovan.tsize');return TSIZES.includes(v)?v:'l';}
@@ -1759,11 +1864,13 @@ function tsizeBtn(){const v=tsize();return '<button class="btn small" data-tsize
 /* the conversation: everything, the roles' conversation (without kovan's status lines), or only decisions */
 const BF=['all','talk','dec'],BF_T={all:'Everything',talk:'Conversation',dec:'Decisions'};
 const DEC_KINDS=['goal','plan','decision','verdict','blocked','attention','milestone','replan','done','advice','waiting','note'];
-function bfilter(){const v=store('kovan.bfilter');return BF.includes(v)?v:'all';}
+const BIG_BOARD=150;
+function bfilter(key,n){const v=store('kovan.bfilter:'+key);if(BF.includes(v))return v;if(n>BIG_BOARD)return'dec';   // a long meeting opens on its decisions
+  const g=store('kovan.bfilter');return BF.includes(g)?g:'all';}
 function isSys(e){return roleKey(e.speaker)==='kovan'&&(e.kind==='status'||!e.kind);}
-function filterEntries(es,R){const f=bfilter();if(f==='all'||!R.key.startsWith('crew:'))return es;
+function filterEntries(es,R){const f=bfilter(R.key,es.length);if(f==='all'||!R.key.startsWith('crew:'))return es;
   return f==='talk'?es.filter(e=>!isSys(e)&&roleKey(e.speaker)!=='finance'):es.filter(e=>DEC_KINDS.includes(e.kind));}
-function bfilterChips(){const f=bfilter();return '<span class="seg-chips">'+BF.map(k=>'<button class="chip'+(k===f?' on':'')+'" data-bfilter="'+k+'">'+esc(BF_T[k])+'</button>').join('')+'</span>';}
+function bfilterChips(key,n){const f=bfilter(key,n);return '<span class="seg-chips">'+BF.map(k=>'<button class="chip'+(k===f?' on':'')+'" data-bfilter="'+k+'">'+esc(BF_T[k])+'</button>').join('')+'</span>';}
 function sayHTML(e,R,prev){
   const seat=R.map[e.speaker],name=e.speakerName||(seat?seat.name:roleName(e.speaker)),c=seat?seat.color:roleColor(e.speaker);
   if(isSys(e))return '<div class="say sys"><span class="md">'+inl(e.text)+'</span><time>'+clock(e.ts)+'</time></div>';
@@ -1788,7 +1895,7 @@ function renderBoard(){
   const tbl=tableSVG(R);if($('#room-table').dataset.sig!==tbl){$('#room-table').dataset.sig=tbl;$('#room-table').innerHTML=tbl;}
   const box=$('#room-stream'),list=$('#room-list');
   const changed=list.dataset.room!==R.key;const atBottom=changed||box.scrollHeight-box.scrollTop-box.clientHeight<80;
-  const es=R.entries?filterEntries(R.entries,R):R.entries;const sig=R.key+':'+(es?es.length+':'+((es[es.length-1]||{}).id||''):'loading')+':'+(R.error||'')+':'+S.d.sessions.length+':'+bfilter()+':'+S.open.size;
+  const es=R.entries?filterEntries(R.entries,R):R.entries;const sig=R.key+':'+(es?es.length+':'+((es[es.length-1]||{}).id||''):'loading')+':'+(R.error||'')+':'+S.d.sessions.length+':'+bfilter(R.key,R.entries?R.entries.length:0)+':'+S.open.size;
   if(list.dataset.sig!==sig){list.dataset.sig=sig;list.dataset.room=R.key;
     list.innerHTML=(R.error?'<div class="rooms-hint err">'+esc(R.error)+'</div>':'')+(es==null?'<div class="empty">Loading…</div>':es.length?es.map((e,i)=>sayHTML(e,R,es[i-1])).join(''):'<div class="empty">'+esc(R.empty)+'</div>');
     if(atBottom)requestAnimationFrame(()=>{box.scrollTop=box.scrollHeight;});}
@@ -1818,10 +1925,6 @@ function needHTML(c,d,compact){
       '<textarea data-feedback placeholder="The next goal…"></textarea><div class="ask-actions">'+(c.git?'<input data-next-branch placeholder="new branch, e.g. feature/next" spellcheck="false">':'')+'<input data-next-name placeholder="crew name (unchanged if empty)" value="">'+'<button class="btn primary" data-crew-act="next" data-id="'+c.id+'">Plan the next goal</button></div></div>';
   if(c.phase==='milestone_review')h+='<div class="card-ask need"><div class="ask-title">⬢ Milestone finished — continue?</div><p class="muted">You asked the crew to pause after every milestone. Look at the commit, steer it with a note, then continue.</p><div class="ask-actions"><button class="btn" data-crew-act="pause" data-id="'+c.id+'">Pause</button><button class="btn primary" data-crew-act="continue" data-id="'+c.id+'">Continue</button></div></div>';
   if(c.attention){const a=c.attention;h+='<div class="card-ask need"><div class="ask-title">'+esc(roleName(a.role))+' needs your OK</div><p><code>'+esc(a.summary||a.tool)+'</code></p><p class="muted">This is outside what the crew’s permission policy allows by itself. Answer it in the '+esc(roleName(a.role))+' session.</p><div class="ask-actions"><button class="btn primary" data-open="'+a.sid+'">Open the '+esc(roleName(a.role))+' session</button></div></div>';}
-  if(c.phase==='paused'&&!compact){const sched=c.pause_kind==='scheduled',at=d.resume_at;
-    h+='<div class="banner"><span><span>'+(sched?'Scheduled start':'Paused')+'</span>'+(!sched&&c.reason?' — <span>'+esc(c.reason)+'</span>':'')+
-      (at?' · '+(sched?'':'<span>resumes by itself</span> ')+'<b class="no-i18n">'+esc(fmtAt(at))+'</b> <span class="muted no-i18n">('+esc(until(at))+')</span>':'')+
-      '</span><button class="btn small" data-crew-act="resume" data-id="'+c.id+'">'+(sched?'▶ Start now':'▶ Resume')+'</button></div>';}
   return h;}
 
 /* ---- the crews page */
@@ -1833,21 +1936,23 @@ function crewCard(c){const p=c.progress||{},cls=(PHASE[c.phase]||[])[1]||'';cons
     (c.goal||c.theme?'<p class="clamp c2 muted no-i18n" style="margin:0">'+esc(c.goal?plain(c.goal):tt('Ideas about:')+' '+c.theme)+'</p>':'')+
     '<div class="prog"><span class="progress"><i style="width:'+pct+'%"></i></span><span>'+(p.total?p.done+'/'+p.total+' milestones':c.mode==='ideas'&&!c.goal?'choosing what to build':'planning')+'</span></div>'+
     (c.current?'<div class="now"><span class="label">Now</span><span class="t">'+esc(c.current.title)+' · '+esc(c.busy||c.current.step||'')+(c.current.attempts?' (attempt '+(c.current.attempts+1)+')':'')+'</span></div>':'')+
-    (c.reason&&crewNeedsYou(c)?'<div class="why">'+esc(c.reason)+'</div>':'')+
+    (c.reason&&WAIT_PHASES.includes(c.phase)?'<div class="why">'+esc(c.reason)+'</div>':'')+
+    (c.phase==='paused'&&c.resume_at?'<div class="now"><span class="label">'+esc(tt(c.pause_kind==='scheduled'?'Starts':'Next turn'))+'</span><span class="t no-i18n">'+esc(fmtShort(c.resume_at)+(PAUSE_T[c.pause_kind]?' — '+tt(PAUSE_T[c.pause_kind]):''))+'</span></div>':'')+
+    (c.git&&c.git.unpushed?'<div class="why" style="color:var(--red)">⚠ '+esc(tt(c.git.unpushed+' milestone'+(c.git.unpushed===1?'':'s')+' not pushed'))+'</div>':'')+
     (c.last?'<div class="block"><div class="bh"><span class="label">'+esc(roleName(c.last.speaker))+(c.last.to?' → '+esc(roleName(c.last.to)):'')+'</span>'+relSpan(c.last.ts)+'</div><p class="clamp c2 no-i18n">'+esc(plain(c.last.text))+'</p></div>':'')+
-    '<footer><span>'+esc(c.dir)+'</span><span><b>'+Object.keys(c.roles||{}).length+'</b> role sessions</span><button class="link" data-room="crew:'+c.id+'">Boardroom →</button></footer></article>';}
+    '<footer><span>'+esc(c.dir)+'</span><span><b>'+Object.keys(c.roles||{}).length+'</b> role sessions</span>'+(c.notes_waiting?'<span>'+plural(c.notes_waiting,'waiting note')+'</span>':'')+'<button class="link" data-room="crew:'+c.id+'">Boardroom →</button></footer></article>';}
 function msHTML(m,i,c,d){const cur=i===d.current&&c.phase!=='done';const st=m.status==='done'?'✓':m.status==='failed'?'!':m.status==='skipped'?'–':String(i+1);
   let pipe='';if(m.status==='active'||(cur&&['building','blocked','paused','milestone_review'].includes(c.phase))){const steps=crewSteps(c);const at=steps.findIndex(s=>s[0]===(d.step||'develop'));
     pipe='<div class="pipe">'+steps.map((s,j)=>'<span class="'+(j<at?'done':j===at?'now':'')+'">'+s[1]+'</span>').join('<i>›</i>')+(m.attempts?'<em>attempt '+(m.attempts+1)+' of '+c.options.max_attempts+'</em>':'')+'</div>';}
   const lg=(m.log||[]).slice(-4).map(x=>'<li><b>'+esc(roleName(x.who))+'</b> '+esc(x.result)+(x.text?' — '+esc(clip1(plain(x.text),180)):'')+'</li>').join('');
   return '<li class="'+esc(m.status)+(cur?' cur':'')+'"><span class="st">'+st+'</span><div><b class="no-i18n">'+esc(m.title)+'</b>'+(m.goal?'<div class="muted g no-i18n">'+inl(m.goal)+'</div>':'')+pipe+
     (m.acceptance&&m.acceptance.length?'<details data-k="acc-'+m.id+'"'+(S.open.has('acc-'+m.id)?' open':'')+'><summary>'+m.acceptance.length+' acceptance criteria'+(lg?' · history':'')+'</summary><ul class="no-i18n">'+m.acceptance.map(a=>'<li>'+inl(a)+'</li>').join('')+'</ul>'+(lg?'<ul class="lg no-i18n">'+lg+'</ul>':'')+'</details>':'')+
-    '</div><span class="ms-r">'+(m.usage&&m.usage.turns?'<span class="ms-u" title="'+esc(tt('Tokens this milestone: output · weekly usage window'))+'">'+tok(m.usage.out)+(LANG==='tr'?' çıktı':' out')+(m.usage.five_used!=null?' · '+(LANG==='tr'?'5 sa %':'5h ')+m.usage.five_used+(LANG==='tr'?'':'%'):'')+(m.usage.week_to!=null&&m.usage.week_from!=null?' · '+(LANG==='tr'?'hafta +%':'week +')+(m.usage.week_to-m.usage.week_from)+(LANG==='tr'?'':'%'):'')+'</span>':'')+Object.keys(m.findings||{}).map(k=>{const f=m.findings[k]||[];return '<span class="ck '+(f.length?'warn':'ok')+'" title="'+esc(f.map(x=>'['+x.severity+'] '+(x.file?x.file+': ':'')+x.note).join('\n'))+'">'+esc(roleName(k))+(f.length?' · '+f.length+' '+tt(f.length===1?'finding':'findings'):' ✓')+'</span>';}).join('')+(m.commit?'<code title="Commit">'+esc(m.commit)+'</code>':'')+(m.check?'<span class="ck '+(m.check.code===0?'ok':'bad')+'" title="Check command">'+(m.check.code===0?'check ✓':'check ✗')+'</span>':'')+(m.ci?'<span class="ck '+({green:'ok',red:'bad'}[m.ci.state]||'warn')+'" title="'+esc(m.ci.summary||'')+'">'+({green:'CI ✓',red:'CI ✗'}[m.ci.state]||'CI ?')+'</span>':'')+'</span></li>';}
+    '</div><span class="ms-r">'+(m.usage&&m.usage.turns?'<span class="ms-u" title="'+esc(tt('Tokens this milestone: output · weekly usage window'))+'">'+tok(m.usage.out)+(LANG==='tr'?' çıktı':' out')+(m.usage.five_used!=null?' · '+(LANG==='tr'?'5 sa %':'5h ')+m.usage.five_used+(LANG==='tr'?'':'%'):'')+(m.usage.week_to!=null&&m.usage.week_from!=null?' · '+(LANG==='tr'?'hafta +%':'week +')+(m.usage.week_to-m.usage.week_from)+(LANG==='tr'?'':'%'):'')+'</span>':'')+Object.keys(m.findings||{}).map(k=>{const f=m.findings[k]||[];return '<span class="ck '+(f.length?'warn':'ok')+'" title="'+esc(f.map(x=>'['+x.severity+'] '+(x.file?x.file+': ':'')+x.note).join('\n'))+'">'+esc(roleName(k))+(f.length?' · '+f.length+' '+tt(f.length===1?'finding':'findings'):' ✓')+'</span>';}).join('')+(m.commit?'<code title="Commit">'+esc(m.commit)+'</code>':'')+evidenceHTML(m,i,c,d)+(m.check?'<span class="ck '+(m.check.code===0?'ok':'bad')+'" title="Check command">'+(m.check.code===0?'check ✓':'check ✗')+'</span>':'')+(m.ci?'<span class="ck '+({green:'ok',red:'bad'}[m.ci.state]||'warn')+'" title="'+esc(m.ci.summary||'')+'">'+({green:'CI ✓',red:'CI ✗'}[m.ci.state]||'CI ?')+'</span>':'')+'</span></li>';}
 function renderCrews(){
   const el=$('#crews');const crews=(S.d&&S.d.crews)||[];
   const c=S.crew&&crewOf(S.crew);
   if(!c){S.crew=null;
-    el.innerHTML='<div class="crews-head"><div><h2>Crews</h2><p class="muted">A crew turns a goal — yours, or one its Ideator proposes — into small milestones and builds them: a Planner, a Developer, an optional Tester and a Reviewer, each a real Claude Code session you can open. kovan runs your check after every milestone, commits what the Reviewer approves, pauses before the usage limit and asks you whenever a human should decide.</p>'+notifyLine()+'</div><button class="btn primary" data-new-crew>＋ New crew</button></div>'+
+    el.innerHTML='<div class="crews-head"><div><h2>Crews</h2><p class="muted">A crew turns a goal — yours, or one its Ideator proposes — into small milestones and builds them: a Planner, a Developer, an optional Tester and a Reviewer, each a real Claude Code session you can open. kovan runs your check after every milestone, commits what the Reviewer approves, pauses before the usage limit and asks you whenever a human should decide.</p>'+notifyLine()+'</div><button class="btn primary" data-new-crew>＋ New crew</button></div>'+inboxHTML()+
       (crews.length?'<div class="cards-grid">'+crews.map(crewCard).join('')+'</div>':'<div class="box crews-empty"><div class="hex big">⬢</div><p>No crews yet.</p><button class="btn primary" data-new-crew>＋ Start your first crew</button></div>');
     return;}
   const h=S.crewDetail&&S.crewDetail.id===c.id?S.crewDetail.d:null;
@@ -1860,10 +1965,10 @@ function renderCrews(){
   el.innerHTML='<button class="link back" data-crew-back>← All crews</button>'+
     '<div class="crew-top"><span class="hex">⬢</span><div class="ct-main"><h2 class="no-i18n">'+esc(c.name)+'</h2><div class="muted">'+esc(c.dir)+'</div></div>'+phasePill(c.phase)+
       '<div class="acts">'+(c.git&&c.git.pr_url?'<a class="btn" href="'+esc(c.git.pr_url)+'" target="_blank" rel="noopener">'+(c.git.forge==='gitlab'?'Merge request ↗':'Pull request ↗')+'</a>':'')+(c.git&&c.git.request_url&&!c.git.pr_url?'<a class="btn primary" href="'+esc(c.git.request_url)+'" target="_blank" rel="noopener">'+(c.git.forge==='gitlab'?'Open the merge request ↗':'Open the pull request ↗')+'</a>':'')+'<button class="btn" data-room="crew:'+c.id+'">Boardroom</button>'+(fin?'':'<button class="btn" data-crew-act="'+(paused?'resume':'pause')+'" data-id="'+c.id+'">'+(paused?'▶ Resume':'❚❚ Pause')+'</button><button class="btn danger" data-crew-act="stop" data-id="'+c.id+'">■ Stop</button>')+'<button class="btn" data-crew-delete="'+c.id+'">Delete</button></div></div>'+
-    (h.goal?'<div class="goal md">'+md(h.goal)+'</div>':'')+needHTML(c,h,false)+
+    (h.goal?'<div class="goal md">'+md(h.goal)+'</div>':'')+timeStripHTML(c)+pushBannerHTML(c)+needHTML(c,h,false)+
     '<div class="crew-cols"><div><h2 class="section">Milestones'+(plan.length?' · '+c.progress.done+'/'+plan.length:'')+'</h2>'+(plan.length?'<ol class="box ms">'+plan.map((m,i)=>msHTML(m,i,c,h)).join('')+'</ol>':'<div class="box empty">'+(c.phase==='ideating'||c.phase==='choosing'?'The plan comes after you pick an idea.':c.pause_kind==='scheduled'?'The Planner starts at the start time.':'The Planner is writing the plan…')+'</div>')+
       (h.plan&&h.plan.summary?'<h2 class="section">Plan</h2><div class="box pad md">'+md(h.plan.summary+(h.plan.stack?'\n\n**Stack:** '+h.plan.stack:''))+'</div>':'')+'</div>'+
-    '<div><h2 class="section">Team</h2><div class="box">'+team+'</div>'+usageHTML(c)+
+    '<div>'+notesHTML(c,h)+'<h2 class="section">Team</h2><div class="box">'+team+'</div>'+usageHTML(c)+
       '<h2 class="section">Settings'+(fin?'':'<button class="link" data-crew-settings="'+c.id+'">Edit</button>')+'</h2><div class="box kv">'+projectKV(c)+'<span>Template</span><b>'+esc(TEMPLATE_T[c.template]||c.template||'—')+'</b><span>Check</span><b>'+(o.check?'<code>'+esc(o.check)+'</code>':'—')+'</b><span>Permissions</span><b>'+esc({safe:'Safe (workspace edits, tests)',ask:'Ask for everything',trusted:'Trusted (never ask)'}[o.policy]||o.policy)+'</b><span>Plan approval</span><b>'+yes(o.plan_approval)+'</b><span>Pause per milestone</span><b>'+yes(o.milestone_approval)+'</b><span>Tester</span><b>'+yes(o.tester)+'</b><span>Attempts</span><b>'+o.max_attempts+' per milestone</b><span>Usage pause</span><b>at '+o.quota_pause+'% of the 5-hour window</b><span>Git</span><b>'+(o.commit?'commit'+(o.push||c.git?' + push':''):'no commits')+'</b>'+(c.git?'<span>Branch</span><b class="no-i18n"><code>'+esc(c.git.branch)+'</code>'+(c.git.branch!==c.git.base?' → <code>'+esc(c.git.base)+'</code>':'')+'</b>':'')+
       (o.pr?'<span>Pull request</span><b>'+(c.git&&c.git.pr_url?'<a href="'+esc(c.git.pr_url)+'" target="_blank" rel="noopener">'+esc(c.git.pr_url.replace(/^https?:\/\//,''))+'</a>':'at the end')+'</b>':'')+
       (o.ci?'<span>CI gate</span><b>'+(o.ci_command?'<code>'+esc(o.ci_command)+'</code>':(c.git&&c.git.forge==='gitlab'?'GitLab (glab)':'GitHub (gh)'))+'</b>':'')+'</div>'+
@@ -1903,6 +2008,108 @@ function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows
   if(o.hours)rows.push(['Shift report',o.report===false?tt('off'):tt('when each shift ends (board and notifications)')]);
   if(o.advisor)rows.push(['Advisor',esc(o.advisor.name)+(o.advisor.sid?' '+esc(tt('(forked)')):' — '+esc(tt('a fresh session that reads the project')))+([o.advisor.model,o.advisor.effort].filter(Boolean).length?' ('+esc([o.advisor.model,o.advisor.effort].filter(Boolean).join(' · '))+')':'')+' — '+esc(tt('reviews the plan before you approve it')),1]);
   return rows.map(([k,v,raw])=>'<span>'+esc(k)+'</span><b'+(raw?' class="no-i18n"':'')+'>'+(raw?v:esc(v))+'</b>').join('');}
+/* ---- the time strip (crew page): the next 24 hours — working hours, the usage windows and the pause */
+const PAUSE_T={quota:'usage limit',hours:'outside working hours',scheduled:'scheduled start',you:'paused by you'};
+function pct(n){return LANG==='tr'?'%'+n:n+'%';}
+function wday(d){return (d.getDay()+6)%7;}           // 0 = Monday, like the crew's working days
+function hmMin(s){const p=String(s||'0:0').split(':');return (+p[0])*60+(+p[1]||0);}
+function fmtShort(ms){const d=new Date(ms),t=new Date(),hm=two(d.getHours())+':'+two(d.getMinutes());if(d.toDateString()===t.toDateString())return hm;
+  if(Math.abs(ms-Date.now())>6*86400000)return clock(ms);try{return d.toLocaleDateString(LANG==='tr'?'tr-TR':'en-GB',{weekday:'short'})+' '+hm;}catch(e){return clock(ms);}}
+function workSpans(h,t0,t1){if(!h)return[[t0,t1]];const out=[],d=new Date(t0);
+  for(let i=-1;i<3;i++){const day=new Date(d.getFullYear(),d.getMonth(),d.getDate()+i);if(!(h.days||[]).includes(wday(day)))continue;
+    const s=new Date(day.getFullYear(),day.getMonth(),day.getDate(),0,hmMin(h.start)).getTime(),e=new Date(day.getFullYear(),day.getMonth(),day.getDate(),0,hmMin(h.end)).getTime();
+    if(e>t0&&s<t1)out.push([Math.max(s,t0),Math.min(e,t1)]);}return out;}
+// the usage windows now: kovan's live reading, else the crew's own last reading while it has not reset
+function usageWindows(c){const L=(S.d&&S.d.limit)||{},seen=(c.usage||{}).seen||{},now=Date.now()/1000;
+  const pick=(w,p,r)=>w&&w.percent!=null?{p:w.percent,r:w.resets_at||null}:seen[p]!=null&&(!seen[r]||seen[r]>now)?{p:seen[p],r:seen[r]||null,old:seen.at}:w&&w.resets_at>now?{p:null,r:w.resets_at}:null;
+  return{five:pick(L.five_hour,'five','five_reset'),week:pick(L.seven_day,'week','week_reset')};}
+// what happens next, in one line: why the crew is (or is not) working and when its next turn comes
+function nextTurn(c){const o=c.options||{},adv=!!o.advisor,reading=c.busy==='advisor';
+  if(c.phase==='paused'){const k=c.pause_kind||(c.reason==='paused by you'?'you':'');
+    if(c.resume_at)return{cls:k==='quota'?'bad':'wait',lead:k==='scheduled'?'Starts':'Next turn',at:c.resume_at,why:PAUSE_T[k]||c.reason||'',resume:k==='scheduled'?'▶ Start now':'▶ Resume'};
+    return{cls:'wait',lead:'Paused',why:k==='you'?'until you resume it':c.reason||'',resume:'▶ Resume'};}
+  if(c.phase==='done')return{cls:'',lead:'Finished',why:o.auto_next&&o.approver==='advisor'&&adv?'the advisor picks the next goal in the working hours':'waiting for the next goal'};
+  if(c.phase==='stopped')return{cls:'',lead:'Stopped',why:''};
+  if(reading&&(c.phase==='plan_review'||c.phase==='blocked'))return{cls:'wait',lead:'The advisor decides',why:c.phase==='plan_review'?'reading the plan':'looking at the blocker'};
+  if(c.attention||WAIT_PHASES.includes(c.phase))return{cls:'ask',lead:'Waiting for you',why:c.attention?roleName(c.attention.role)+': '+(c.attention.summary||c.attention.tool||''):c.reason||''};
+  const w=Object.entries(c.roles||{}).map(([k,x])=>[k,sess(x)]).find(([,x])=>x&&x.status==='working');
+  const end=o.hours?workSpans(o.hours,Date.now(),Date.now()+86400000)[0]:null;
+  return{cls:'busy',lead:'Working now',why:w?roleName(w[0]):c.busy?'running the '+c.busy+'…':'',end:end&&end[0]<=Date.now()+60000?end:null};}
+function timeStripHTML(c){
+  if(c.phase==='done'||c.phase==='stopped')return'';
+  const o=c.options||{},h=o.hours,t0=Date.now(),t1=t0+24*3600000,pos=ms=>Math.max(0,Math.min(100,100*(ms-t0)/(t1-t0)));
+  const n=nextTurn(c),u=usageWindows(c),marks=[];
+  let bar='';workSpans(h,t0,t1).forEach(([a,b])=>{bar+='<div class="ts-on" style="left:'+f1(pos(a))+'%;width:'+f1(pos(b)-pos(a))+'%"></div>';});
+  if(c.phase==='paused'&&c.resume_at)bar+='<div class="ts-pause" style="left:0;width:'+f1(pos(c.resume_at))+'%"></div>';
+  const mark=(ms,label,col)=>{if(ms&&ms>t0&&ms<=t1){marks.push({p:pos(ms),label,at:ms,col});bar+='<div class="ts-mark" style="left:'+f1(pos(ms))+'%;--c:'+col+'"></div>';}};
+  if(c.phase==='paused'&&c.resume_at)mark(c.resume_at,c.pause_kind==='scheduled'?'starts':'resumes','var(--accent)');
+  if(u.five&&u.five.r)mark(u.five.r*1000,'5h window resets','var(--busy)');
+  if(u.week&&u.week.r)mark(u.week.r*1000,'weekly window resets','#4f8fdc');
+  if(n.end&&n.end[1]<t1&&c.phase!=='paused')mark(n.end[1],'working hours end','var(--muted)');
+  // labels above the bar, in up to three lanes so that none covers another (widths estimated from their length);
+  // lane 0 sits right above the bar
+  marks.sort((a,b)=>a.p-b.p);const W=Math.max(280,((($('#crews')||{}).clientWidth)||900)-36),ends=[-1e9,-1e9,-1e9];
+  marks.forEach(m=>{const w=100*((tt(m.label)+' '+fmtShort(m.at)).length*6.4+8)/W;let a=m.p-w/2;m.side='';
+    if(a<0){a=m.p;m.side=' left';}else if(m.p+w/2>100){a=m.p-w;m.side=' right';}
+    let l=ends.findIndex(e=>a>=e+1);if(l<0)l=ends.indexOf(Math.min(...ends));ends[l]=a+w;m.lane=l;});
+  const used=marks.length?Math.max(...marks.map(m=>m.lane))+1:0;
+  const lanes=marks.map(m=>'<span class="ts-lbl'+m.side+'" style="left:'+f1(m.p)+'%;top:'+((used-1-m.lane)*16)+'px;color:'+m.col+'"><span>'+esc(tt(m.label))+'</span> <b class="no-i18n">'+esc(fmtShort(m.at))+'</b></span>').join('');
+  let ticks='';const d0=new Date(t0);d0.setMinutes(0,0,0);for(let k=1;k<=24;k++){const t=d0.getTime()+k*3600000;if(t>=t1)break;const hh=new Date(t).getHours();if(hh%3===0&&pos(t)>3&&pos(t)<97)ticks+='<span style="left:'+f1(pos(t))+'%">'+two(hh)+':00</span>';}
+  const meter=(label,w,lim,key)=>{if(!w)return'';const p=w.p;return '<span title="'+esc(tt(key==='five'?'The 5-hour usage window':'The weekly usage window')+(w.old?' · '+tt('the crew’s last reading'):''))+'"><span>'+label+'</span> '+(p!=null?'<span class="bar"><i class="'+level(p)+'" style="width:'+Math.min(100,p)+'%"></i></span> <b class="no-i18n">'+pct(p)+'</b>':'<b>—</b>')+(lim?' · <span>pauses at</span> <span class="no-i18n">'+pct(lim)+'</span>':'')+(w.r?' · <span>resets</span> <span class="no-i18n">'+esc(fmtShort(w.r*1000))+'</span>':'')+'</span>';};
+  const head='<div class="ts-head"><span class="ts-lead '+n.cls+'">'+esc(tt(n.lead))+'</span>'+(n.at?'<b class="no-i18n">'+esc(fmtShort(n.at))+'</b><span class="muted no-i18n">('+esc(until(n.at))+')</span>':'')+
+    (n.why?'<span class="muted">—</span><span>'+esc(n.why)+'</span>':'')+
+    (n.end&&n.end[1]<t1&&n.cls==='busy'?'<span class="muted">·</span><span>until the working hours end</span><b class="no-i18n">'+esc(fmtShort(n.end[1]))+'</b>':'')+
+    (n.resume?'<button class="btn small" data-crew-act="resume" data-id="'+c.id+'">'+esc(n.resume)+'</button>':'')+'</div>';
+  return '<div class="tstrip">'+head+(lanes?'<div class="ts-lanes" style="height:'+(used*16+2)+'px">'+lanes+'</div>':'<div style="height:8px"></div>')+'<div class="ts-bar">'+bar+'<div class="ts-now" title="'+esc(tt('now'))+'"></div></div><div class="ts-ticks">'+ticks+'</div>'+
+    '<div class="ts-foot">'+meter('5h',u.five,o.quota_pause,'five')+meter(LANG==='tr'?'Hafta':'Week',u.week,o.weekly_pause||95,'week')+
+    '<span class="legend">'+(h?'<i class="sw on"></i><span>working hours</span>':'<i class="sw on"></i><span>no working hours: any time</span>')+(c.phase==='paused'&&c.resume_at?' · <i class="sw pause"></i><span>paused</span>':'')+'</span></div></div>';}
+
+/* ---- evidence on the milestone cards: pushed or not, what the reviewers saw, carried findings */
+function evidenceHTML(m,i,c,d){let h='';const plan=(d.plan&&d.plan.milestones)||[],g=c.git||{},ps=(d.pushes||[])[i];
+  if(ps==='pushed')h+='<span class="ck ok" title="'+esc(tt('The commit reached the server.'))+'">'+esc(tt('pushed'))+' ✓</span>';
+  else if(ps==='pushing')h+='<span class="ck low">'+esc(tt('pushing again…'))+'</span>';
+  else if(ps==='unpushed')h+='<span class="ck bad flag" title="'+esc(tt('The commit is only in the local branch; kovan pushes again when the crew pauses and when a shift starts.')+(g.push_error?' — '+g.push_error:''))+'">'+esc(tt('not pushed'))+' ✗</span>';
+  else if(ps==='local')h+='<span class="ck dim" title="'+esc(tt('No push configured: the commit stays in the local repository.'))+'">'+esc(tt('local commit'))+'</span>';
+  Object.entries(m.coverage||{}).forEach(([k,v])=>{if(!v||v.prod==null)return;const files=v.prod_files?' ('+v.prod_files[0]+'/'+v.prod_files[1]+')':'';
+    h+='<span class="ck no-i18n '+(v.prod>=80?'ok':'low')+'" title="'+esc(LANG==='tr'?'Değişen üretim satırlarından gördüğü pay'+files+(v.test!=null?' · test satırları %'+v.test:''):'Share of the changed production lines it saw'+files+(v.test!=null?' · test lines '+v.test+'%':''))+'">'+esc(LANG==='tr'?roleName(k)+' %'+v.prod+' gördü':roleName(k)+' saw '+v.prod+'%')+'</span>';});
+  if(i===plan.length-1&&d.carried&&m.status!=='skipped')h+='<span class="ck low" title="'+esc(tt('Non-blocking findings the earlier milestones left; the closing milestone records them before the goal closes.'))+'">'+esc(tt(d.carried+' carried finding'+(d.carried===1?'':'s')))+'</span>';
+  return h;}
+function pushBannerHTML(c){const g=c.git||{};if(!g.unpushed)return'';
+  return '<div class="banner bad"><span><b class="t">⚠ <span>'+esc(tt(g.unpushed+' milestone'+(g.unpushed===1?'':'s')+' not pushed'))+'</span></b> — <span>the commits are only in the local branch</span> <code class="no-i18n">'+esc(g.branch||'')+'</code>'+
+    (g.push_error?' · <span class="no-i18n">'+esc(clip1(g.push_error,200))+'</span>':'')+'<br><span class="muted">kovan pushes again when the crew pauses and when a shift starts.</span></span></div>';}
+
+/* ---- notes that have not reached a role yet, with when they go out (crew.note_schedule) */
+function noteWhen(n){const tr=LANG==='tr',r=n.role?roleName(n.role):'',m=n.number?(tr?n.number+'. kilometre taşı':'milestone '+n.number)+(n.title?' “'+n.title+'”':''):'';
+  if(n.when==='never')return(tr?'Hiç gitmeyecek: ':'Never delivered: ')+({gone:tr?'kilometre taşı artık planda yok':'its milestone is no longer in the plan',past:tr?'kilometre taşı bitti':'its milestone is finished',role:tr?'bu ekipte '+r+' rolünün turu yok':'the '+r+' has no turn in this crew',last:tr?'son kilometre taşından sonra Planlayıcı turu yok':'no Planner turn follows the last milestone'}[n.why]||'');
+  if(n.when==='planning')return tr?'Planlayıcının sıradaki planlama turunda':'With the Planner’s next planning turn';
+  if(n.when==='replan')return tr?m+' bittikten sonraki Planlayıcı turunda (temiz geçse bile)':'In a Planner turn after '+m+', even a clean one';
+  if(n.when==='next_goal')return tr?'Planlayıcı sıradaki hedefi planlarken (son kilometre taşından sonra Planlayıcı turu yok)':'When the Planner plans the next goal (no Planner turn follows the last milestone)';
+  if(n.when==='milestone')return n.role?(tr?m+' sıradayken, '+r+' görev aldığında':'When '+m+' is current and the '+r+' gets a task'):(tr?m+' sıradayken, herhangi bir rolün sıradaki göreviyle':'When '+m+' is current, with the next task of any role');
+  return n.role?(tr?r+' rolünün sıradaki göreviyle':'With the '+r+'’s next task'):(tr?'Herhangi bir rolün sıradaki göreviyle':'With the next task of any role');}
+function notesHTML(c,d){const ns=d.pending_notes||[];if(!ns.length)return'';const fin=c.phase==='stopped';
+  return '<h2 class="section">Waiting notes · '+ns.length+'</h2><div class="box notes-q">'+ns.map(n=>'<div class="nq"><span class="nq-to no-i18n" style="--c:'+(n.role?roleColor(n.role):'var(--accent)')+'">→ '+esc(n.role?roleName(n.role):(LANG==='tr'?'Herkes':'Everyone'))+' '+relSpan(n.ts,'short')+'</span>'+
+    (fin?'':'<button class="link" data-note-cancel="'+esc(n.ts)+'" data-index="'+esc(n.index)+'" data-id="'+c.id+'" title="'+esc(tt('Withdraw the note before any role gets it'))+'">Withdraw</button>')+
+    '<div class="nq-txt no-i18n">'+inl(n.text)+'</div><div class="nq-when no-i18n'+(n.when==='never'?' never':'')+'">'+esc(noteWhen(n))+'</div></div>').join('')+'</div>';}
+
+/* ---- one inbox across crews: what waits for a decision, and who makes it */
+function inboxItems(){const out=[];
+  ((S.d&&S.d.crews)||[]).forEach(c=>{const o=c.options||{},advDecides=o.approver==='advisor'&&!!o.advisor,reading=c.busy==='advisor';
+    const add=(what,why,who,act,rank)=>out.push({c,what,why,who,act,rank});
+    const open='<button class="btn small" data-crew="'+c.id+'">Open →</button>';
+    if(c.phase==='plan_review')add('Approve the plan',c.reason,reading?(advDecides?'advisor':'advisor_first'):'you',reading?open:'<button class="btn small primary" data-crew="'+c.id+'">Review the plan →</button>',reading?2:0);
+    if(c.phase==='choosing')add('Pick an idea','','you','<button class="btn small primary" data-crew="'+c.id+'">See the ideas →</button>',0);
+    if(c.phase==='milestone_review')add('Continue to the next milestone','','you',open,0);
+    if(c.phase==='blocked')add('Blocked',c.reason,reading?'advisor':'you',open,reading?2:0);
+    if(c.attention){const a=c.attention;add(roleName(a.role)+' needs your OK',a.summary||a.tool||'','you',a.sid?'<button class="btn small primary" data-open="'+a.sid+'">'+esc(tt('Open the '+roleName(a.role)+' session'))+'</button>':open,0);}
+    if(c.alert)add('Commits are not reaching the server',c.alert.body||'','you',open,1);
+    if(c.phase==='done')add('Finished — give it the next goal',c.goal?plain(c.goal):'',o.auto_next&&advDecides?'advisor':'you',open,3);});
+  return out.sort((a,b)=>a.rank-b.rank||(b.c.updated_at||0)-(a.c.updated_at||0));}
+const WHO_T={you:'You decide',advisor:'The advisor decides',advisor_first:'The advisor reads first, then you'};
+function inboxHTML(){const it=inboxItems();if(!it.length)return'';const mine=it.filter(x=>x.who==='you'&&x.rank<3).length;
+  return '<section class="inbox"><h2 class="section">Needs you · '+mine+(it.length>mine?' <span class="muted">· '+(it.length-mine)+' '+esc(tt('with the advisor or finished'))+'</span>':'')+'</h2><div class="box">'+it.map(x=>
+    '<div class="ib '+(x.who==='you'&&x.rank<3?'you':'adv')+'"><span class="hex">⬢</span><div class="ib-main"><b class="no-i18n">'+esc(x.c.name)+'</b><span class="ib-what">'+esc(x.what)+'</span>'+(x.why?'<span class="ib-why'+(x.rank>0?' no-i18n':'')+'" title="'+esc(x.why)+'">'+esc(clip1(x.why,220))+'</span>':'')+'</div>'+
+    '<span class="ib-who">'+esc(WHO_T[x.who])+'</span>'+x.act+'</div>').join('')+'</div></section>';}
+
 const DAYS=[[0,'Mon'],[1,'Tue'],[2,'Wed'],[3,'Thu'],[4,'Fri'],[5,'Sat'],[6,'Sun']];
 const CREATE_ROLES=['planner','developer','tester','reviewer','security'];
 function localDT(ms){const d=new Date(ms),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes());}
@@ -2040,10 +2247,14 @@ document.addEventListener('click',e=>{
   const rb=t.closest('[data-room]');if(rb){S.room=rb.dataset.room;store('kovan.room',S.room);if(S.view!=='board')showView('board');else{writeHash();renderBoard();refresh(0);}return;}
   const cb=t.closest('[data-crew]');if(cb&&!t.closest('[data-room],[data-open],button.link')){S.crew=cb.dataset.crew;S.crewDetail=null;showView('crews');return;}
   if(t.closest('[data-crew-back]')){S.crew=null;showView('crews');return;}
-  const bfb=t.closest('[data-bfilter]');if(bfb){store('kovan.bfilter',bfb.dataset.bfilter);$('#room-head').dataset.sig='';$('#room-list').dataset.sig='';renderBoard();return;}
+  const bfb=t.closest('[data-bfilter]');if(bfb){store('kovan.bfilter:'+S.room,bfb.dataset.bfilter);$('#room-head').dataset.sig='';$('#room-list').dataset.sig='';renderBoard();return;}
   const mb=t.closest('[data-more]');if(mb){const k='b-'+mb.dataset.more;S.open.has(k)?S.open.delete(k):S.open.add(k);$('#room-list').dataset.sig='';renderBoard();return;}
+  if(t.closest('[data-tcollapse]')){const v=tsize();if(v==='s')store('kovan.tsize',store('kovan.tsize.big')==='f'?'f':'l');else{store('kovan.tsize.big',v);store('kovan.tsize','s');}$('#room-head').dataset.sig='';$('#room-table').dataset.sig='';renderBoard();return;}
   if(t.closest('[data-tsize]')){const v=tsize();store('kovan.tsize',TSIZES[(TSIZES.indexOf(v)+1)%TSIZES.length]);$('#room-head').dataset.sig='';renderBoard();return;}
   const cs=t.closest('[data-crew-settings]');if(cs){crewSettings(cs.dataset.crewSettings);return;}
+  const nc=t.closest('[data-note-cancel]');if(nc){const id=nc.dataset.id,ts=+nc.dataset.noteCancel,index=+nc.dataset.index;
+    confirmBox(tt('Withdraw this note?'),'<p>'+esc(tt('No role has received it yet. It leaves the queue; the boardroom keeps a line saying it was withdrawn.'))+'</p>',tt('Withdraw'),()=>
+      post('/api/crew/note/cancel',{id,ts,index}).then(()=>{toast('Note withdrawn');S.rev='';refresh(0);}).catch(x=>toast('Could not withdraw the note',x.message,null,'err')));return;}
   const ca=t.closest('[data-crew-act]');if(ca){const a=ca.dataset.crewAct,id=ca.dataset.id,fb=feedbackNear(ca);
     if(a==='revise'&&!fb){toast('Say what to change','Type the changes you want in the box, then press Revise.',null,'ask');return;}
     if(a==='stop'){confirmBox('Stop this crew?','<p>The working role is interrupted and the crew stops. Its sessions, commits and boardroom stay; you can delete it later.</p>','Stop',()=>crewAct(id,'stop'));return;}

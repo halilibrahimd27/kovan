@@ -366,6 +366,25 @@ production lines (41 of 45 files), 10% of the test lines.* It goes to the boardr
 A Grep hit shows a few lines and does not count. On a large milestone this is the number to watch: a gate that
 approves after seeing a fifth of the change has not reviewed it.
 
+### The crew page at a glance
+
+- **Time strip**: the next 24 hours of the crew in one bar — its working hours, the 5-hour and weekly usage windows
+  with their reset times and the crew's pause thresholds, and the pause itself with its reason and resume time
+  (*Next turn: Fri 02:00 — usage limit*). It answers "why is it at 0%, why has it not started?" at a glance.
+- **Evidence on every milestone**: whether its commit reached the server (*not pushed* in red, with the error, until
+  a later push or kovan's retry at a pause carries it), what share of the changed production lines each reviewer saw,
+  the findings of every gate, and on the closing milestone the number of non-blocking findings it carries. When
+  commits live only in the local branch, a red banner says so.
+- **Waiting notes**: every note no role has received yet, with who gets it and when (the next task of its role, once
+  its milestone is current, in a Planner turn after the milestone, or never — its milestone left the plan). A note
+  can be withdrawn before it is delivered (`POST /api/crew/note/cancel`, behind the same token and Origin checks).
+- **Needs you**: one inbox at the top of the Crews tab across all crews — plan approvals, blocked crews, permission
+  prompts, push alerts and finished crews — each saying who decides (you, or the advisor while it reads) and linking
+  to where you act.
+- In the boardroom, a long meeting (more than 150 entries) opens on its decisions; the filter is kept per room. The
+  table collapses into a strip of seats and back, and on a phone (640 px wide or less) a single readable column shows
+  where the crew is, the latest words and every seat.
+
 ### Replaying a gate
 
 `python3 -m kovan.replay CASES.jsonl --out RESULTS.jsonl` runs a crew's gate (the security auditor by default) on
