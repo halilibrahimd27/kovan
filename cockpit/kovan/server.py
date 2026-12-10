@@ -2072,7 +2072,9 @@ def pid_file(port):
 SOCKET_PATH_MAX = 100      # sun_path is 104 bytes on macOS, 108 on Linux
 
 
-def holder_socket(port, state_dir=None):
+def holder_socket(port, state_dir=None, create=True):
+    """Where the holder's socket lives. With ``create`` false (kovan --doctor) nothing is made or refused: only the
+    path is worked out."""
     state_dir = state_dir or STATE_DIR
     path = os.path.join(state_dir, 'holder-%d.sock' % port)
     if len(path.encode('utf-8')) <= SOCKET_PATH_MAX:
@@ -2082,6 +2084,8 @@ def holder_socket(port, state_dir=None):
     if len(base) > 48:
         base = '/tmp'
     private = os.path.join(base, 'kovan-%d' % os.getuid())
+    if not create:
+        return os.path.join(private, 'holder-%s-%d.sock' % (hashlib.sha1(state_dir.encode('utf-8')).hexdigest()[:10], port))
     os.makedirs(private, mode=0o700, exist_ok=True)
     st = os.lstat(private)
     if not stat_is_private_dir(st):
@@ -2157,6 +2161,12 @@ def serve(args):
         SWARM = swarm.DemoSwarm(info['swarm'])
     elif HOLDER.connect(spawn=False):
         log('connected to the session holder; %d session(s) still running' % len(MANAGER.owned_items()))
+    launched = os.environ.get(LAUNCH_PATH_VAR)
+    log('PATH: %s' % os.environ.get('PATH', ''))
+    if launched is not None:
+        added = [p for p in os.environ.get('PATH', '').split(':') if p not in launched.split(':')]
+        if added:
+            log('PATH: added %s (missing from the environment kovan was started with)' % ', '.join(added))
     t0 = time.time()
     STORE.state('', False)
     log('kovan %s: %d session(s) read in %.1fs from %s; claude: %s' % (
@@ -2196,27 +2206,72 @@ def serve(args):
 MINIMAL_PATH = {'/usr/bin', '/bin', '/usr/sbin', '/sbin'}
 
 
-def login_path(environ=None, runner=subprocess.run):
-    """A PATH for sessions when kovan was started from the Dock or launchd, which only pass /usr/bin:/bin….
+# Where command-line tools usually live; kovan adds the ones that exist when the PATH it was given lacks them.
+TOOL_DIRS = ('/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', '~/.local/bin')
+LAUNCH_PATH_VAR = 'KOVAN_LAUNCH_PATH'     # the PATH kovan was started with (the background server inherits it)
 
-    Asks the user's login shell for its PATH (Homebrew, ~/.local/bin, nvm…). Returns None when the current PATH
-    is already a real one or the shell does not answer."""
-    environ = os.environ if environ is None else environ
-    if set(filter(None, environ.get('PATH', '').split(':'))) - MINIMAL_PATH:
-        return None
-    shell = environ.get('SHELL') or '/bin/sh'
+
+def shell_path(environ, runner=subprocess.run):
+    """The PATH of the user's login shell (Homebrew, ~/.local/bin, nvm…) as a list; [] when it does not answer."""
+    shell = environ.get('SHELL') or ''
+    if not os.path.isabs(shell):
+        try:
+            import pwd
+            shell = pwd.getpwuid(os.getuid()).pw_shell
+        except (ImportError, KeyError, OSError):
+            shell = ''
+        shell = shell if os.path.isabs(shell or '') else '/bin/sh'
     try:
         r = runner([shell, '-l', '-c', 'printf %s "$PATH"'], capture_output=True, text=True, timeout=8,
-                   stdin=subprocess.DEVNULL)
+                   stdin=subprocess.DEVNULL, env=dict(environ, HOME=environ.get('HOME') or HOME))
     except (OSError, subprocess.SubprocessError):
-        return None
-    parts = [x for x in (r.stdout or '').strip().split(':') if x] if r.returncode == 0 else []
-    if '/usr/bin' not in parts:
-        return None
-    local = os.path.join(environ.get('HOME') or HOME, '.local', 'bin')
-    if local not in parts and os.path.isdir(local):
-        parts.append(local)
-    return ':'.join(parts)
+        return []
+    lines = (r.stdout or '').strip().splitlines() if r.returncode == 0 else []
+    parts = [x for x in lines[-1].split(':') if x] if lines else []     # the last line: a profile may print first
+    return parts if '/usr/bin' in parts else []
+
+
+def effective_path(environ=None, runner=subprocess.run, isdir=None):
+    """The PATH kovan and everything it starts use, whichever way it was started (a terminal, the Dock, launchd,
+    ``env -i``): the PATH it was given without relative or empty entries (a crew's workspace must never shadow git or
+    a push helper), then the login shell's entries and the usual tool folders (TOOL_DIRS) it lacks — appended, and
+    only folders that exist. A minimal PATH (/usr/bin:/bin…, what the Dock and launchd pass) gives way to the login
+    shell's own, in its order. Returns (path, added, dropped)."""
+    environ = os.environ if environ is None else environ
+    isdir = isdir or os.path.isdir
+    given = environ.get('PATH', '').split(':') if environ.get('PATH') else []
+    kept, dropped = [], []
+    for p in given or os.defpath.split(':'):    # no PATH at all: what the system falls back to
+        if not given and not p:
+            continue
+        if not (p and os.path.isabs(p)):
+            dropped.append(p)
+        elif p not in kept:
+            kept.append(p)
+    shell = [p for p in shell_path(environ, runner) if os.path.isabs(p) and isdir(p)]
+    if shell and not set(kept) - MINIMAL_PATH:
+        kept = shell + [p for p in kept if p not in shell]
+    home = environ.get('HOME') or HOME
+    for p in shell + [os.path.join(home, d[2:]) if d.startswith('~/') else d for d in TOOL_DIRS]:
+        if p not in kept and os.path.isabs(p) and isdir(p):
+            kept.append(p)
+    return ':'.join(kept), [p for p in kept if p not in given], dropped
+
+
+def settle_path(environ=None, runner=subprocess.run):
+    """Puts the effective PATH into ``environ`` (os.environ) once per launch and remembers the PATH kovan was started
+    with in KOVAN_LAUNCH_PATH, which the background server inherits (sessions never see it: session_env drops
+    KOVAN_* variables). Returns (launched, added, dropped)."""
+    environ = os.environ if environ is None else environ
+    if LAUNCH_PATH_VAR in environ:              # the background server: its parent already did this
+        launched = environ[LAUNCH_PATH_VAR]
+        current = environ.get('PATH', '').split(':')
+        return launched, [p for p in current if p not in launched.split(':')], []
+    launched = environ.get('PATH', '')
+    path, added, dropped = effective_path(environ, runner)
+    environ['PATH'] = path
+    environ[LAUNCH_PATH_VAR] = launched
+    return launched, added, dropped
 
 
 def load_config():
@@ -2252,16 +2307,22 @@ def build_parser(defaults):
     p.add_argument('--stop', action='store_true', help='stop the web server (sessions keep running in the holder)')
     p.add_argument('--stop-all', action='store_true', help='release kovan sessions, stop the holder and the web server')
     p.add_argument('--notify-test', action='store_true', help='send a test message to every configured notification channel (Claude, webhook, Telegram) and exit')
+    p.add_argument('--doctor', action='store_true',
+                   help='check the claude binary, the state folder, the holder socket, the PATH and every crew\'s commands, '
+                        'workspace and branch, then exit (read-only; non-zero when something is wrong)')
     p.add_argument('--version', action='version', version='kovan ' + __version__)
     return p
 
 
 def main(argv=None):
-    path = login_path()
-    if path:
-        os.environ['PATH'] = path
     defaults = load_config()
     args = build_parser(defaults).parse_args(argv)
+    if not (args.stop or args.stop_all):
+        # Every way of starting kovan (a terminal, the macOS app, launchd, `env -i`) ends up with the same PATH.
+        launched, added, dropped = settle_path()
+        if dropped and not args.doctor:
+            print('kovan: left relative or empty entries out of PATH: %s' % ', '.join(repr(p) for p in dropped),
+                  file=sys.stderr)
     args.port = args.port or (DEMO_PORT if args.demo else defaults.get('port', DEFAULT_PORT))
     args.dir = [os.path.abspath(os.path.expanduser(d)) for d in (args.dir or defaults.get('dirs') or [os.getcwd()])]
     args.note = args.note or defaults.get('notes') or []
@@ -2274,6 +2335,10 @@ def main(argv=None):
     args.notify = defaults.get('notify')
     url = 'http://127.0.0.1:%d' % args.port
 
+    if args.doctor:
+        from . import doctor
+        CFG.claude_bin = args.claude_bin
+        sys.exit(doctor.run(args.port, launched=launched, added=added, dropped=dropped))
     if args.notify_test:
         from .notify import NotifyError, Settings, send_test
         try:
@@ -2324,6 +2389,7 @@ def main(argv=None):
             cmd.append('--demo')
         subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True,
                          env=child_env())
+        logf.close()                # the server has its own copy
         for _ in range(240):
             if is_running(args.port):
                 break

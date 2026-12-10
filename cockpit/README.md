@@ -376,6 +376,50 @@ records the verdict, the findings, whether it would block, and the tokens. `--mo
 `--repeat N` set the configuration; `--dry` only writes the tasks. The repository is never touched. Unlike a crew's
 gate role, the replayed reviewer has only Read, Grep and Glob.
 
+### Checking the setup
+
+`kovan --doctor` looks at what kovan and its crews need and exits non-zero when something is wrong. It checks the
+`claude` binary, the state folder and its permissions, the holder socket, the PATH, and for every crew that is not
+finished: the workspace exists and is a git repository, the crew's branch exists, and every program its commands
+start (check, push, request, scan, idle and CI status commands, and `gh`/`glab` when the crew needs them) can be
+found. For scripts it also checks the interpreter on the `#!` line. It is read-only: it starts, changes and sends
+nothing, and the server does not have to run. Secrets in the commands are masked in the report. When the
+background server is running, the doctor also checks the commands against the PATH the server logged at start,
+because a server started from a poor environment is the usual reason pushes fail.
+
+Crews run the same command check themselves, without running anything, when they start, once after kovan
+starts, whenever they resume from a pause (a new shift, the end of a usage pause, *Resume*) and when you change a
+command. They check only the commands they actually run: a CI status command without the CI gate is skipped.
+A program that cannot be found gets one *attention* line in the boardroom and one notification per problem. The
+crew goes on either way. A helper script can still call a program that is missing; when a push command exits with
+127 (the shell's "command not found"), the push error says so.
+
+**One PATH for every launcher.** A terminal, the macOS app, launchd and `env -i` all give kovan a different
+environment. At start kovan keeps the PATH it was given, leaves out relative and empty entries, and appends the
+folders it lacks from your login shell's PATH and from `/opt/homebrew/bin`, `/opt/homebrew/sbin`,
+`/usr/local/bin` and `~/.local/bin`. Only folders that exist are appended. The server logs the resulting PATH and
+what it added, and check, push, scan and idle commands and the sessions kovan starts all use that PATH.
+
+### Sandboxed roles
+
+A new crew can run its roles' shell commands in Claude Code's sandbox. The option is off by default, and it can
+only be set when the crew is created; crews created before it behave as they always did. Set `"sandbox": true`
+in the crew's options (`POST /api/crew/new`), and list in `"egress"` the domains its commands may reach, for
+example `["pypi.org", "*.pythonhosted.org"]`. The New crew form does not show the option yet. Every role session
+then starts with these Claude Code settings:
+
+- **Writes.** Bash commands can write in the session's working directory, which is the crew's folder, and not in
+  the rest of your files.
+- **Network.** Hosts that are not in `egress` are refused (`strictAllowlist`); they are not asked about.
+- **No way out.** A command cannot leave the sandbox (`allowUnsandboxedCommands: false`). If the sandbox cannot
+  start, the role does not start either (`failIfUnavailable`). On Linux the sandbox needs `bwrap` (bubblewrap)
+  and `socat`, and the doctor checks for both.
+- **Policy.** Every command still goes through the crew's policy (`autoAllowBashIfSandboxed: false`).
+
+The sandbox covers shell commands only. File tools are still bound by the policy: with **Safe** they stay inside
+the folder, but with **Trusted** they can write anywhere. Web tools are bound by the crew's *web* setting. The
+commands kovan runs itself (check, push, scan, idle, CI status) run outside the sandbox.
+
 ## How it works
 
 ```mermaid

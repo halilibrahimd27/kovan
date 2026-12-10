@@ -252,6 +252,8 @@ def push(directory, git_info, command=''):
         except (OSError, subprocess.TimeoutExpired) as e:
             return False, 'the push command did not finish (%s)' % type(e).__name__
         out = ((r.stderr or '') + '\n' + (r.stdout or '')).strip()
+        if r.returncode == 127:     # the shell's "command not found", also from inside a helper script
+            out = 'a program was not found (exit 127); `kovan --doctor` shows the PATH kovan uses\n' + out
         return r.returncode == 0, server.clip(server.mask_secrets(out)[0], 300) if r.returncode else ''
     code, _, err = run(directory, ['git', 'push', '-q', '-u', 'origin', 'HEAD:refs/heads/' + git_info['branch']],
                        timeout=180, env=tool_env())
