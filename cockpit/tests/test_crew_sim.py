@@ -647,6 +647,16 @@ class RegressionTests(unittest.TestCase):
         sim.run(sim.clock.t + DAY, stop=lambda c: c['phase'] == 'done')
         self.assertEqual([m['status'] for m in sim.crew['plan']['milestones']], ['done', 'done'])
 
+    def test_your_action_is_saved_before_a_restart(self):
+        # The next goal (and a rename, a retry's feedback) changed the crew after its boardroom line was saved: a restart
+        # right after brought the finished crew back with its old goal.
+        sim = self.sim(milestones=1)
+        sim.run(sim.clock.t + DAY, stop=lambda c: c['phase'] == 'done')
+        sim.crews.act(sim.crew['id'], 'next', 'The next goal.')
+        sim.crews.act(sim.crew['id'], 'rename', name='Renamed crew')
+        sim.restart()
+        self.assertEqual((sim.crew['phase'], sim.crew['goal'], sim.crew['name']), ('planning', 'The next goal.', 'Renamed crew'))
+
     def test_stopping_a_paused_crew_clears_the_pause(self):
         sim = self.sim(start_at=int((local(0, '10:00', BASE) + 3 * HOUR) * 1000))
         self.assertEqual(sim.crew['pause_kind'], 'scheduled')
@@ -770,10 +780,15 @@ class RandomRunTests(unittest.TestCase):
         c = sim.start(mode='ideas' if rng.random() < 0.1 else 'goal', **opts)
         began = sim.clock.t
         end = began + rng.choice((1, 2)) * DAY
-        n_notes = 0
+        n_notes, next_given = 0, False
         while sim.clock.t < end and c['phase'] not in crew.FINISHED:
             sim.step()
             c = sim.crew
+            if c['phase'] == 'done' and not next_given and rng.random() < 0.5:
+                next_given = True               # you give the finished crew its next goal (on a new branch)
+                sim.log('next')
+                sim.crews.act(c['id'], 'next', 'The next goal.', branch='kovan/next' if c.get('git') else None)
+                sim.check('next')
             if c['phase'] in crew.FINISHED:
                 break
             r = rng.random()
@@ -784,8 +799,10 @@ class RandomRunTests(unittest.TestCase):
                 sim.act('approve' if rng.random() < 0.8 else 'revise', 'smaller')
             elif phase == 'milestone_review' and r < 0.5:
                 sim.act('continue')
-            elif phase == 'choosing' and r < 0.5:
+            elif phase == 'choosing' and r < 0.4:
                 sim.pick(0)
+            elif phase == 'choosing' and r < 0.5:
+                sim.act('more_ideas', 'smaller ones')
             elif phase == 'paused' and c.get('reason') == 'paused by you' and r < 0.2:
                 sim.act('resume')
             elif r < 0.03:
@@ -799,8 +816,12 @@ class RandomRunTests(unittest.TestCase):
             elif r < 0.065:
                 sim.restart(sessions_survive=rng.random() < 0.4, down=rng.choice((0, 0, 600, 3 * HOUR, 13 * HOUR)))
                 c = sim.crew
-            elif r < 0.068:
+            elif r < 0.067:
                 sim.meter.use(rng.choice((30, 60, 100)), rng.choice((0, 10)))
+            elif r < 0.068:
+                key = rng.choice(('quota_pause', 'weekly_pause'))
+                sim.crews.update_options(c['id'], {key: rng.choice((80, 90, 95, 100))})
+                sim.check('settings')
             elif r < 0.07:
                 if hours:
                     sim.crews.update_options(c['id'], {'hours': dict(hours, end='%02d:%02d' % (rng.randrange(13, 24),

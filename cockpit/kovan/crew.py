@@ -1841,6 +1841,7 @@ class Crews:
                 return {'ok': True}
             else:
                 raise server.KovanError('“%s” is not possible while the crew is %s' % (action, phase.replace('_', ' ')), 409)
+            self.save(crew)         # some actions change the crew after their boardroom line (next goal, rename, feedback)
             server.log('action: crew %s %s' % (crew_id, action))
             return self.detail(crew)
 
