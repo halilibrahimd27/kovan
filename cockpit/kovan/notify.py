@@ -46,7 +46,8 @@ TR = {
     'is blocked': 'takıldı', 'finished a milestone — continue?': 'bir kilometre taşını bitirdi — devam edilsin mi?',
     'needs your OK': 'onayını bekliyor', 'is done': 'bitirdi', 'needs your answer': 'cevabını bekliyor',
     'Approve': 'Onayla', 'Revise': 'Düzelt', 'Stop': 'Durdur', 'Retry': 'Yeniden dene', 'Skip': 'Geç', 'Continue': 'Devam',
-    'Pause': 'Duraklat', 'More ideas': 'Başka fikirler', 'Allow': 'İzin ver', 'Deny': 'Reddet',
+    'Pause': 'Duraklat', 'Resume': 'Sürdür', 'reached its budget — continue?': 'bütçesini doldurdu — devam edilsin mi?',
+    'weekly-limit points used': 'kullanılan haftalık limit puanı', 'More ideas': 'Başka fikirler', 'Allow': 'İzin ver', 'Deny': 'Reddet',
     'Check command': 'Denetim komutu', 'milestones': 'kilometre taşı', 'commits': 'commit’ler',
     'Answer it in kovan.': 'Cevabı kovan’da ver.', 'Done': 'Tamam', 'Not allowed': 'İzin yok',
     'This is no longer pending': 'Bu artık beklemede değil', 'Reply to this message with what should change.':
@@ -507,6 +508,11 @@ class Notifier:
             body = ('✓ %s%s' % (done[-1]['title'], ' (%s)' % done[-1]['commit'] if done[-1].get('commit') else '')) if done else ''
             return Message(c['id'], '⬢ %s · %s' % (name, self.t('finished a milestone — continue?')), body,
                            [[self.button(c, 'Continue', 'continue'), self.button(c, 'Pause', 'pause')]])
+        if phase == 'paused' and (c.get('budget') or {}).get('reached'):
+            b = c['budget']
+            body = '%s: %d / %d' % (self.t('weekly-limit points used'), b['spent'], b['limit'])
+            return Message(c['id'], '⬢ %s · %s' % (name, self.t('reached its budget — continue?')), body,
+                           [[self.button(c, 'Resume', 'resume'), self.button(c, 'Stop', 'stop')]])
         if phase == 'done':
             plan = (detail.get('plan') or {}).get('milestones') or []
             commits = [m['commit'] for m in plan if m.get('commit')]
@@ -539,7 +545,8 @@ class Notifier:
                 if summary['phase'] in ('plan_review', 'blocked') and summary.get('busy') == 'advisor' or \
                         summary['phase'] == 'blocked' and c.get('unblock'):
                     continue                # the advisor is reading (or about to read) the plan or the blocker
-                if summary['phase'] in NEEDS_YOU or summary.get('attention') or (summary['phase'] == 'done' and not was_done):
+                if summary['phase'] in NEEDS_YOU or summary.get('attention') or (summary.get('budget') or {}).get('reached') or \
+                        (summary['phase'] == 'done' and not was_done):
                     if summary.get('attention'):
                         from .crew import role_title
                         summary['attention'] = dict(summary['attention'], role_title=role_title(c, summary['attention']['role']))

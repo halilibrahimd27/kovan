@@ -158,7 +158,10 @@ const TX = {
   gNote: ['Ayrıntılı ayarlar (model, mesai, CI) Kontrol odasında.', 'Detailed options (models, hours, CI) are in the Control room.'],
   sugLead: ['%s önerir', '%s proposes'], sugWhy: ['hedefte “%s” geçiyor', 'the goal says “%s”'], sugPlan: ['Tipik plan', 'A typical plan'],
   sugNoCost: ['Bütçe tahmini için henüz biten kilometre taşı yok.', 'No finished milestones yet to price the work.'],
-  budget: ['Tahmini bütçe', 'Estimated cost'],
+  budget: ['Tahmini bütçe', 'Estimated cost'], dBudget: ['Bütçe doldu', 'The budget is used up'],
+  budgetAsk: ['Bütçeyi artır (Kontrol odası) ya da bir bütçe daha aç.', 'Raise the budget (Control room) or open one more.'],
+  budgetMore: ['Bir bütçe daha', 'One more budget'], budgetSay: ['bütçe doldu, devam edelim mi?', 'the budget is used up — shall we go on?'],
+  budgetWait: ['Bütçe kararı bekleniyor', 'Waiting for a budget decision'], gBudget: ['Bütçe (haftalık limit puanı, boş = sınırsız)', 'Budget (weekly-limit points, empty = none)'],
   cancel: ['Vazgeç', 'Cancel'], start: ['Başlat', 'Start'], save: ['Kaydet', 'Save'], created: ['Ekip kuruldu, iş başlıyor', 'Crew created, work starts'],
   setTitle: ['Ofis ayarları', 'Office settings'], setBoss: ['Adın (etiketlerde ve konuşmalarda)', 'Your name (on tags and in talk)'],
   setCat: ['Kedinin adı', 'The cat’s name'], setHello: ['Hoş geldin! Sana nasıl seslenelim?', 'Welcome! What should we call you?'],
@@ -930,15 +933,17 @@ function phaseLabel(v) {
     case 'planning': return t('pPlanning'); case 'ideating': return t('pIdeating');
     case 'building': return step && sk[step] ? t(sk[step]) : step && step.startsWith('gate:') ? t('sGate') : v.busy === 'pr' ? t('sPr') : t('pBuilding');
     case 'plan_review': return t('pPlanReview'); case 'milestone_review': return t('pMsReview'); case 'choosing': return t('pChoosing'); case 'blocked': return t('pBlocked');
-    case 'paused': return v.pause_kind === 'quota' ? t('pQuota') : v.pause_kind === 'hours' ? t('pHours') : v.pause_kind === 'scheduled' ? t('pScheduled') : t('pPaused');
+    case 'paused': return v.pause_kind === 'quota' ? t('pQuota') : v.pause_kind === 'hours' ? t('pHours') : v.pause_kind === 'scheduled' ? t('pScheduled') : overBudget(v) ? t('dBudget') : t('pPaused');
     case 'done': return t('pDone'); case 'stopped': return t('pStopped');
   }
   return v.phase || '';
 }
 const ASKS = ['plan_review', 'milestone_review', 'choosing', 'blocked'];
+const overBudget = v => v.phase === 'paused' && !!(v.budget && v.budget.reached);
+const isAsk = v => ASKS.includes(v.phase) || overBudget(v);     // a crew at its budget waits for you as well
 function signFor(team) {
   const v = team.view, el = team.pod.sign, prog = v.progress && v.progress.total ? ' · ' + v.progress.done + '/' + v.progress.total : '';
-  el.className = 'team' + (ASKS.includes(v.phase) ? ' ask' : '');
+  el.className = 'team' + (isAsk(v) ? ' ask' : '');
   el.querySelector('b').textContent = v.name; const sp = el.querySelector('span'); sp.style.display = ''; sp.textContent = phaseLabel(v) + prog;
 }
 function limitText() {
@@ -958,7 +963,7 @@ function decide(team) {
   if (v.phase === 'paused') {
     if (v.pause_kind === 'hours' || v.pause_kind === 'scheduled') all({ hidden: true, screen: 'off', status: t(v.pause_kind === 'hours' ? 'away' : 'notYet') });
     else if (v.pause_kind === 'quota') all({ coffee: true, anim: 'drink', screen: 'off', status: t('coffee') });
-    else all({ screen: 'off', status: t('pausedYou') });
+    else all({ screen: 'off', status: t(overBudget(v) ? 'budgetWait' : 'pausedYou') });
   } else if (v.phase === 'planning' || v.phase === 'ideating') {
     const lead = v.phase === 'ideating' && M_.has('ideator') ? 'ideator' : 'planner', room = L.rooms.find(r => r.crew === v.id);
     if (room) {
@@ -996,7 +1001,7 @@ function reconcile(snap) {
   let ci = 0;
   for (const [p, d] of wants) if (d.coffee) d.spot = L.coffee[ci++ % L.coffee.length];
   // staff
-  const asks = vs.filter(v => ASKS.includes(v.phase)), deploying = vs.find(v => ['commit', 'ci', 'pr'].includes(v.busy) || (v.phase === 'building' && ['commit', 'ci'].includes(v.current && v.current.step)));
+  const asks = vs.filter(isAsk), deploying = vs.find(v => ['commit', 'ci', 'pr'].includes(v.busy) || (v.phase === 'building' && ['commit', 'ci'].includes(v.current && v.current.step)));
   const advising = vs.find(v => v.busy === 'advisor');
   wants.set(STAFF.boss, { spot: STAFF.boss.home, anim: 'sit', screen: 'idle', status: t('inRoom') });
   wants.set(STAFF.gm, asks.length ? { spot: L.boss, anim: 'stand', paper: true, screen: 'plan', status: t('waitingBoss') }
@@ -1036,7 +1041,7 @@ function transitions(vs) {
     const team = TEAMS.get(v.id); const prev = team.prevPhase; team.prevPhase = v.phase;
     if (!booted || prev === v.phase) continue;
     const pm = team.members.get('planner');
-    const gm = STAFF.gm, busyBoss = vs.some(x => x !== v && ASKS.includes(x.phase)), meet = busyBoss ? L.bossSide : gm.visit;
+    const gm = STAFF.gm, busyBoss = vs.some(x => x !== v && isAsk(x)), meet = busyBoss ? L.bossSide : gm.visit;
     if (prev === null && team.fresh && (v.phase === 'planning' || v.phase === 'ideating')) {
       // the boss's job goes through the GM to the meeting room, where the PM plans it
       errand(gm, async () => {
@@ -1045,11 +1050,11 @@ function transitions(vs) {
         await walk(gm, room ? room.guest : pm.visit); await say(gm, pm.nameEl.textContent + ', ' + clip(v.goal || v.name, 70));
         gm.paper.visible = false; await walk(gm, gm.home);
       });
-    } else if (ASKS.includes(v.phase) && pm) {
-      // the PM brings the paper to the GM; the GM takes it to the boss
-      const who = v.phase === 'blocked' && !/^Planner/.test(v.reason || '') ? team.members.get('developer') || pm : pm;
+    } else if (isAsk(v) && pm) {
+      // the PM brings the paper to the GM (Finance, when the budget is used up); the GM takes it to the boss
+      const who = overBudget(v) ? STAFF.fin : v.phase === 'blocked' && !/^Planner/.test(v.reason || '') ? team.members.get('developer') || pm : pm;
       let handed; const handoff = new Promise(r => { handed = r; });
-      const line = gm.nameEl.textContent + ', ' + t(v.phase === 'plan_review' ? 'planReady' : 'needYou');
+      const line = gm.nameEl.textContent + ', ' + (overBudget(v) ? clip(v.name, 30) + ': ' + t('budgetSay') : t(v.phase === 'plan_review' ? 'planReady' : 'needYou'));
       if (!busyBoss) errand(gm, async () => { await walk(gm, gm.home); gm.anim = 'sit'; await Promise.race([handoff, sleep(25000)]); });
       errand(who, async () => { who.paper.visible = true; await walk(who, meet); await say(who, line); who.paper.visible = false; handed(); await walk(who, who.home); });
     } else if (v.phase === 'done' && prev && prev !== 'done') {
@@ -1103,6 +1108,11 @@ function boardNews(vs) {
 }
 
 /* ---- the boss's desk: decisions ---- */
+// The goal's budget (crew.budget_view): "12 / 20 points of the weekly limit"
+function budgetText(b) {
+  return (LANG === 'tr' ? 'Bütçe: haftalık limitten ' + Math.round(b.spent) + ' / ' + b.limit + ' puan' : 'Budget: ' + Math.round(b.spent) + ' of ' + b.limit + ' weekly-limit points') +
+    (b.reached ? (LANG === 'tr' ? ' — doldu' : ' — reached') : '');
+}
 // What a plan is likely to cost (crew.price): "6 milestones ≈ 2.0 five-hour windows, about 18% of the week (…)"
 function costText(e) {
   const tr = LANG === 'tr', n = e.milestones, pct = n * e.per_milestone, w = String(e.windows);
@@ -1116,13 +1126,15 @@ function costText(e) {
 function renderDesk(vs) {
   const box = $('#desk'); box.innerHTML = '';
   if (!vs.length) { const d = document.createElement('div'); d.className = 'dec'; d.style.borderLeftColor = '#8d8798'; d.textContent = t('noCrew'); box.appendChild(d); return; }
-  for (const v of vs.filter(x => ASKS.includes(x.phase) || (x.phase === 'paused' && !x.pause_kind))) {
+  for (const v of vs.filter(x => isAsk(x) || (x.phase === 'paused' && !x.pause_kind))) {
     const d = document.createElement('div'); d.className = 'dec';
-    const title = v.phase === 'plan_review' ? t('dPlan') : v.phase === 'milestone_review' ? t('dMs') : v.phase === 'choosing' ? t('dChoose') : v.phase === 'blocked' ? t('dBlocked') : t('pPaused');
+    const over = v.phase === 'paused' && v.budget && v.budget.reached;
+    const title = v.phase === 'plan_review' ? t('dPlan') : v.phase === 'milestone_review' ? t('dMs') : v.phase === 'choosing' ? t('dChoose') : v.phase === 'blocked' ? t('dBlocked') : over ? t('dBudget') : t('pPaused');
     d.innerHTML = '<b></b><div class="why"></div><div class="cost"></div><div class="acts"></div>';
     d.querySelector('b').textContent = v.name + ' · ' + title;
-    d.querySelector('.why').textContent = clip(v.reason || (v.current && v.current.title) || v.goal || '', 220);
-    if (v.phase === 'plan_review' && v.estimate) d.querySelector('.cost').textContent = t('budget') + ': ' + costText(v.estimate);
+    d.querySelector('.why').textContent = over ? '' : clip(v.reason || (v.current && v.current.title) || v.goal || '', 220);
+    if (v.phase === 'plan_review' && v.estimate) d.querySelector('.cost').textContent = t('budget') + ': ' + costText(v.estimate) + (v.budget ? ' · ' + budgetText(v.budget) : '');
+    else if (over) d.querySelector('.cost').textContent = budgetText(v.budget) + '. ' + t('budgetAsk');
     else d.querySelector('.cost').remove();
     const acts = d.querySelector('.acts');
     const btn = (label, fn, pri) => { const b = document.createElement('button'); b.textContent = label; if (pri) b.className = 'pri'; b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { toast(String(e.message || e)); b.disabled = false; } }; acts.appendChild(b); };
@@ -1131,7 +1143,7 @@ function renderDesk(vs) {
     else if (v.phase === 'milestone_review') btn(t('cont'), () => act('continue'), true);
     else if (v.phase === 'choosing') { (v.ideas || []).slice(0, 4).forEach((idea, i) => btn(clip(idea.title, 28), () => act('pick', { index: i }), i === 0)); if (!v.tour) btn(t('moreIdeas'), () => act('more_ideas')); }
     else if (v.phase === 'blocked') { btn(t('retry'), () => { const f = prompt(t('answerQ')); return f != null ? act('retry', { feedback: f }) : null; }, true); btn(t('skip'), () => act('skip')); }
-    else if (v.phase === 'paused') btn(t('resumeCrew'), () => act('resume'), true);
+    else if (v.phase === 'paused') btn(over ? t('budgetMore') : t('resumeCrew'), () => act('resume'), true);
     if (!v.tour) { const a = document.createElement('a'); a.href = '/'; a.textContent = t('details'); a.style.cssText = 'font-size:12px;align-self:center;color:#5d5a68'; acts.appendChild(a); }
     box.appendChild(d);
   }
@@ -1213,6 +1225,7 @@ function spendRows(fin) {
       out += raw('', Math.round(u.trips / u.measured) + ' ' + t('econTrips') + ' · ' + t('econRead') + ' %' + read + ' · ' + t('econPar') + ' %' + par);
       if (read >= 50 && par < 25) tip = true;
     } else out += raw('', t('econNone'));
+    if (v.budget) out += raw('', budgetText(v.budget));
   }
   if (!out) return raw('', t('econNoCrew'));
   return out + (tip ? '<div class="about">' + esc(t('econTip')) + '</div>' : '');
@@ -1281,11 +1294,12 @@ async function giveDlg() {
     '<label>' + esc(t('gGoal')) + '<textarea id="gGoal" maxlength="6000"></textarea></label><div class="sug" id="gSug"></div>' +
     '<label id="gDirL">' + esc(t('gDir')) + '<input id="gDir" list="gDirs"><datalist id="gDirs"></datalist></label>' +
     '<label id="gTplL">' + esc(t('gTpl')) + '<select id="gTpl"></select></label>' +
+    '<label id="gBudL">' + esc(t('gBudget')) + '<input id="gBud" type="number" min="0" max="100" placeholder="—"></label>' +
     '<div class="mut">' + esc(t('gNote')) + '</div><div class="err" id="gErr"></div>' +
     '<div class="acts"><button id="gNo">' + esc(t('cancel')) + '</button><button class="pri" id="gGo">' + esc(t('start')) + '</button></div>');
   $('#gNo').onclick = closeDlg;
   const who = $('#gWho');
-  if (who) who.onchange = () => { const nx = !!who.value; for (const id of ['gNameL', 'gDirL', 'gTplL', 'gSug']) $('#' + id).style.display = nx ? 'none' : ''; };
+  if (who) who.onchange = () => { const nx = !!who.value; for (const id of ['gNameL', 'gDirL', 'gTplL', 'gSug', 'gBudL']) $('#' + id).style.display = nx ? 'none' : ''; };
   // the general manager's proposal: a crew type from the goal's words and the price of a typical plan
   let touched = false, sugT = 0, sugN = 0;
   $('#gTpl').onchange = () => { touched = true; };
@@ -1312,7 +1326,7 @@ async function giveDlg() {
     err.textContent = '';
     try {
       if (who && who.value) await api('/api/crew/action', { id: who.value, action: 'next', feedback: goal });
-      else { const tp = TPLS.find(x => x.key === $('#gTpl').value) || {}; await api('/api/crew/new', { name: $('#gName').value.trim(), goal, mode: 'goal', directory: $('#gDir').value.trim(), template: $('#gTpl').value, options: { lang: LANG, tester: !!tp.tester } }); }
+      else { const tp = TPLS.find(x => x.key === $('#gTpl').value) || {}; await api('/api/crew/new', { name: $('#gName').value.trim(), goal, mode: 'goal', directory: $('#gDir').value.trim(), template: $('#gTpl').value, options: { lang: LANG, tester: !!tp.tester, budget: +$('#gBud').value || 0 } }); }
       closeDlg(); toast(t('created')); soon();
     } catch (e) { err.textContent = String(e.message || e); }
   };

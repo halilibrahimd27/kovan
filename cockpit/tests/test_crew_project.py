@@ -299,6 +299,57 @@ class ProjectCrewTests(CrewTestCase):
         self.crews.update_options(c['id'], {'weekly_pause': 100})
         self.drive(c, self.waiting_on(c, 'planner'))
 
+    def test_a_goal_budget_pauses_before_the_next_turn_and_waits_for_you(self):
+        reset = time.time() + 5 * 86400
+        week = lambda pct: {'seven_day': {'percent': pct, 'resets_at': reset}, 'five_hour': {'percent': 3}}
+        server.MANAGER.limit = week(40)
+        c = self.new(lang='tr', budget=3)
+        self.drive(c, self.waiting_on(c, 'planner'))
+        server.MANAGER.limit = week(42)                                            # the Planner's turn used 2 points
+        self.role(c, 'planner').reply(fenced(self.plan(2)))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        self.assertEqual(c['usage']['goal_week'], 2)
+        server.MANAGER.limit = week(44)                                            # the Developer's turn 2 more: 4 ≥ 3
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'Wrote step 1.'}))
+        self.drive(c, lambda c: c['phase'] == 'paused')
+        self.assertEqual((c['reason'], c['pause_kind'], c['paused_from'], c.get('resume_at')),
+                         ('budget reached', None, 'building', None))
+        self.assertIn('Bütçe doldu: bu hedef haftalık limitten 4 puan kullandı (bütçe 3). Bütçeyi artır ya da sürdür: 3 '
+                      'puan daha açılır.', [b['text'] for b in c['board']])
+        s = self.crews.summary(c)
+        self.assertEqual((s['budget'], s['reason']), ({'limit': 3, 'spent': 4, 'goal': 4, 'reached': True}, 'bütçe doldu'))
+        for _ in range(3):
+            self.crews.tick()
+        self.assertEqual(c['phase'], 'paused')                                     # it waits for you, not for a clock
+        self.crews.act(c['id'], 'resume')                                          # another budget's worth, from now
+        self.assertEqual((c['usage']['budget_base'], self.crews.summary(c)['budget']['spent']), (4, 0))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+
+    def test_a_raised_budget_lets_the_crew_go_on_and_a_new_goal_starts_from_zero(self):
+        reset = time.time() + 5 * 86400
+        server.MANAGER.limit = {'seven_day': {'percent': 10, 'resets_at': reset}, 'five_hour': {'percent': 3}}
+        c = self.new(budget=2)
+        self.drive(c, self.waiting_on(c, 'planner'))
+        server.MANAGER.limit = {'seven_day': {'percent': 13, 'resets_at': reset}, 'five_hour': {'percent': 3}}
+        self.role(c, 'planner').reply(fenced(self.plan(1)))
+        self.drive(c, lambda c: c['phase'] == 'paused' and c['reason'] == 'budget reached')
+        self.crews.update_options(c['id'], {'budget': 10})
+        self.crews.act(c['id'], 'resume')
+        self.assertEqual(c['usage'].get('budget_base', 0), 0)                      # raised: the same allowance goes on
+        self.drive(c, self.waiting_on(c, 'developer'))
+        c['phase'], c['wait'] = 'done', None
+        self.crews.act(c['id'], 'next', 'The next thing.')
+        self.assertEqual((c['usage']['goal_week'], c['usage']['budget_base']), (0, 0))
+
+    def test_a_turn_across_the_weekly_reset_counts_the_new_window(self):
+        old, new = time.time() + 60, time.time() + 7 * 86400
+        c = self.new()
+        server.MANAGER.limit = {'seven_day': {'percent': 3, 'resets_at': new}}
+        self.crews.note_spend(c, {'week_at': 90, 'week_reset': old})
+        self.crews.note_spend(c, {'week_at': 1, 'week_reset': new})
+        self.crews.note_spend(c, {'role': 'planner'})                             # sent without a reading: not counted
+        self.assertEqual(c['usage']['goal_week'], 5)
+
     def test_settings_change_while_running(self):
         c = self.new(lang='tr')
         self.drive(c, self.waiting_on(c, 'planner'))

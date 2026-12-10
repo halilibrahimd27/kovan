@@ -192,6 +192,13 @@ and most can be changed later under **Settings → Edit** on the crew page:
   be changed), and goes on when the window resets. This is checked while a role works too: one long turn can use a
   large part of a 5-hour window, so at the limit the turn is interrupted, and after the reset the same session
   continues where it stopped. A turn that ends with Claude Code's "you've hit your limit" pauses the same way.
+- **Budget per goal.** With a **budget** (weekly-limit points, off by default; in *Give a job* in the office or the
+  crew's options) the finance desk keeps count: every turn adds what the 7-day window moved between the moment its
+  task was sent and the moment it ended. Before the next turn, a goal that has used its budget pauses and waits for
+  you, on the boss's desk, in the control room's inbox and on your phone: raise the budget and resume, or resume as
+  it is for one more budget's worth. A new goal starts from zero. The window is the account's, so another session
+  working at the same time counts too, and a turn already running finishes before the pause. The plan approval
+  shows the budget next to the plan's estimated cost, and the Finance desk shows what each crew has used of it.
 - **Lean roles** (on by default). Measured on a real crew, the Developer used about 80% of everything. Its context
   grew to 300–500k tokens in a milestone, because every file it read and every thinking block stayed in it, and
   every call re-read all of it. So every role session starts with:
@@ -428,6 +435,7 @@ What you see is the crew's real state, refreshed from the live event stream:
 | commit, CI, pull request | DevOps runs the pipeline screen |
 | a plan, a milestone, an idea choice or a blocker waits for you | the Planner brings the paper to Kovan, Kovan stands at your door with it, and a card with the real buttons appears |
 | paused for the 5-hour or weekly limit | the team has coffee in the kitchen |
+| the goal used its budget | Finance brings the paper to Kovan; the card offers one more budget |
 | outside working hours, or not started yet | empty desks |
 | paused by you | everyone at the desk, screens off |
 | done | the Planner reports, confetti |

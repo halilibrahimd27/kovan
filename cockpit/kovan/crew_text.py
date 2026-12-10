@@ -8,7 +8,7 @@ import re
 # what you or the roles wrote (goals, notes, ideas, plans) is never rewritten.
 TR_ROLE = {'Ideator': 'Fikir üretici', 'Planner': 'Planlayıcı', 'Developer': 'Geliştirici', 'Tester': 'Testçi',
            'Reviewer': 'İnceleyici', 'Finance': 'Finans', 'Advisor': 'Danışman', 'Scout': 'Kâşif'}
-OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar', 'weekly_pause': 'haftalık sınır',
+OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar', 'weekly_pause': 'haftalık sınır', 'budget': 'bütçe',
              'quota_pause': '5 saatlik sınır', 'hours': 'mesai saatleri', 'allow': 'izinli komutlar', 'deny': 'yasak komutlar',
              'web': 'web erişimi', 'idle_command': 'boşta komutu', 'check': 'denetim komutu', 'check_timeout': 'denetim süresi',
              'max_attempts': 'deneme sayısı', 'milestone_approval': 'kilometre taşı onayı', 'policy': 'izinler',
@@ -91,6 +91,8 @@ TR_LINES = [
     (r'^Blocked: (.*) — retry, skip or stop when you are ready\.$', lambda m: 'Takıldı: ' + localize_reason(m.group(1)) +
      ' — hazır olduğunda yeniden dene, geç ya da durdur.'),
     (r'^Usage window reset — resuming\.$', 'Kullanım penceresi sıfırlandı — devam ediliyor.'),
+    (r'^Budget reached: this goal has used (\d+) points of the weekly limit \(budget (\d+)\)\. Raise the budget, or resume for another (\d+) points\.$',
+     r'Bütçe doldu: bu hedef haftalık limitten \1 puan kullandı (bütçe \2). Bütçeyi artır ya da sürdür: \3 puan daha açılır.'),
     (r'^Needs your OK: ', 'Onayını bekliyor: '),
     (r'^Pick an idea to build, or ask for more\.$', 'İnşa edilecek bir fikir seç ya da başka fikir iste.'),
     (r'^The Planner proposed `(.+)` as the check command\. It is not on the safe list, so kovan will not run it '
@@ -149,7 +151,7 @@ TR_LINES = [(re.compile(p), r) for p, r in TR_LINES]
 TR_REASONS = [(re.compile(p), r) for p, r in [
     (r'^pick an idea$', 'bir fikir seç'), (r'^approve the plan$', 'planı onayla'),
     (r'^continue to the next milestone$', 'sonraki kilometre taşına geç'), (r'^paused by you$', 'senin tarafından duraklatıldı'),
-    (r'^usage limit$', 'kullanım sınırı'), (r'^stopped by you$', 'senin tarafından durduruldu'),
+    (r'^usage limit$', 'kullanım sınırı'), (r'^budget reached$', 'bütçe doldu'), (r'^stopped by you$', 'senin tarafından durduruldu'),
     (r'^outside working hours$', 'mesai dışı'), (r'^scheduled start$', 'zamanlı başlangıç'),
     (r'^the advisor is reading the plan$', 'danışman planı okuyor'),
     (r'^the repository has uncommitted changes — commit or stash them, then retry$',

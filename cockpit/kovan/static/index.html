@@ -866,7 +866,7 @@ const TR={
   'The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)':'Kâşif her kilometre taşından önce Geliştiriciye özet hazırlar (projeyi daha ucuz bir model okur; Geliştirici ona arama da yaptırabilir)',
   'Scout model':'Kâşif modeli','Scout':'Kâşif','brief':'taş özeti','reads the project and briefs the Developer (cheaper model)':'projeyi okur, Geliştiriciye özet hazırlar (daha ucuz model)',
   'Remind a role inside its turn when it reads one thing per request (every request sends its whole context again)':'Bir rol her istekte tek şey okuyorsa turun içinde hatırlat (her istek bütün bağlamı yeniden gönderir)','batching reminder':'toplu okuma hatırlatması',
-  'Estimated cost':'Tahmini bütçe',
+  'Estimated cost':'Tahmini bütçe','Budget':'Bütçe','weekly-limit points for this goal; empty = none':'bu hedef için haftalık limit puanı; boş = sınırsız','The goal reached its budget':'Hedef bütçesini doldurdu',
   'Context ceiling and scout':'Bağlam tavanı ve kâşif','before every milestone':'her kilometre taşından önce','off':'kapalı','summarised at':'şu boyutta özetlenir:',
   'always ask you, even when allowed above; with Trusted they are refused':'yukarıda izinli olsa bile sana sorulur; Güvenilir kipte reddedilir',
   'Advisor brief':'Danışmanın görevi','what it should check; optional':'neye bakacağı; isteğe bağlı',
@@ -1744,9 +1744,9 @@ function shortModel(m){return String(m||'').replace(/^claude-/,'').replace(/-\d{
 function phasePill(p){const[l,c]=PHASE[p]||[p,'idle'];return '<span class="pill '+c+'"><i></i>'+esc(l)+'</span>';}
 function crewOf(id){return ((S.d&&S.d.crews)||[]).find(c=>c.id===id)||null;}
 const WAIT_PHASES=['choosing','plan_review','milestone_review','blocked'];
-function crewNeedsYou(c){if(c.attention||c.alert)return true;if(c.busy==='advisor'&&(c.phase==='plan_review'||c.phase==='blocked'))return false;   // the advisor decides first
+function crewNeedsYou(c){if(c.attention||c.alert||(c.budget&&c.budget.reached))return true;if(c.busy==='advisor'&&(c.phase==='plan_review'||c.phase==='blocked'))return false;   // the advisor decides first
   return WAIT_PHASES.includes(c.phase);}
-function needKey(c){return crewNeedsYou(c)?JSON.stringify([WAIT_PHASES.includes(c.phase)?c.phase:null,c.attention||null,(c.alert||{}).id||null]):'';}
+function needKey(c){return crewNeedsYou(c)?JSON.stringify([WAIT_PHASES.includes(c.phase)?c.phase:(c.budget&&c.budget.reached?'budget':null),c.attention||null,(c.alert||{}).id||null]):'';}
 function f1(n){return n.toFixed(1);}
 
 async function loadCrew(id,force){const c=crewOf(id);if(!c)return false;const have=S.crewDetail&&S.crewDetail.id===id?S.crewDetail.d:null;
@@ -1929,7 +1929,7 @@ function needHTML(c,d,compact){
   let h='';
   if(c.phase==='plan_review'&&d.plan){const p=d.plan;
     h+='<div class="card-ask need"><div class="ask-title">⬢ The Planner proposes a plan — approve it to start building</div>'+(p.summary?'<p>'+inl(p.summary)+'</p>':'')+
-      '<div class="kv">'+(p.stack?'<span>Stack</span><b>'+esc(p.stack)+'</b>':'')+(c.estimate?'<span>Estimated cost</span><b class="no-i18n">'+esc(costText(c.estimate))+'</b>':'')+'<span>Check</span><b>'+(c.options.check||p.check_command?'<code>'+esc(c.options.check||p.check_command)+'</code>':'none — only the Reviewer gates milestones')+'</b></div>'+
+      '<div class="kv">'+(p.stack?'<span>Stack</span><b>'+esc(p.stack)+'</b>':'')+(c.estimate?'<span>Estimated cost</span><b class="no-i18n">'+esc(costText(c.estimate))+(c.budget?' · '+esc(budgetText(c.budget)):'')+'</b>':'')+'<span>Check</span><b>'+(c.options.check||p.check_command?'<code>'+esc(c.options.check||p.check_command)+'</code>':'none — only the Reviewer gates milestones')+'</b></div>'+
       '<ol class="plan-ms no-i18n">'+p.milestones.map(m=>'<li><b>'+esc(m.title)+'</b>'+(m.goal?'<div>'+inl(m.goal)+'</div>':'')+(m.acceptance&&m.acceptance.length?'<ul>'+m.acceptance.map(a=>'<li>'+inl(a)+'</li>').join('')+'</ul>':'')+'</li>').join('')+'</ol>'+
       '<textarea data-feedback placeholder="Want changes? Describe them and press Revise."></textarea><div class="ask-actions"><button class="btn" data-crew-act="revise" data-id="'+c.id+'">Revise</button><button class="btn danger" data-crew-act="stop" data-id="'+c.id+'">Stop</button><button class="btn primary" data-crew-act="approve" data-id="'+c.id+'">Approve plan</button></div></div>';}
   if(c.phase==='choosing'){const ideas=d.ideas||[];
@@ -2013,6 +2013,8 @@ function costText(e){const tr=LANG==='tr',n=e.milestones,pct=n*e.per_milestone,w
   const wk=e.week!=null?(tr?', haftalık limitten ≈ %'+e.week:', about '+e.week+'% of the week'):'';
   const basis=tr?' ('+(e.own?'bu ekibin':'ekiplerin')+' biten '+e.basis+' taşına göre)':' (from '+e.basis+' finished milestone'+(e.basis===1?'':'s')+(e.own?' of this crew':'')+')';
   return (tr?n+' taş ':n+' milestone'+(n===1?' ':'s '))+win+wk+basis;}
+// The goal's budget (crew.budget_view): "12 of 20 points of the weekly limit used"
+function budgetText(b){return LANG==='tr'?'haftalık limitten '+Math.round(b.spent)+' / '+b.limit+' puan kullanıldı'+(b.reached?' — bütçe doldu':''):Math.round(b.spent)+' of '+b.limit+' points of the weekly limit used'+(b.reached?' — budget reached':'');}
 function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows=[];
   const roles=Object.keys(Object.assign({},m,ef));if(roles.length)rows.push(['Models',roles.map(k=>esc(roleName(k))+': <code>'+esc([m[k]||tt('default'),ef[k]].filter(Boolean).join(' · '))+'</code>').join('<br>'),1]);
   rows.push(['Fresh sessions',o.fresh?'every milestone':'no']);
@@ -2020,6 +2022,7 @@ function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows
   rows.push(['Context ceiling and scout',(cwv?tt('summarised at')+' '+Math.round(cwv/1000)+'k':tt('Claude Code default'))+' · '+tt('Scout')+': '+(o.scout===false?tt('off'):(o.scout_model||'sonnet')+', '+tt('before every milestone'))+(o.batch_nudge?' · '+tt('batching reminder'):'')]);
   if(o.hours)rows.push(['Working hours',o.hours.days.map(d=>tt(DAYS[d][1])).join(' ')+' '+o.hours.start+'–'+o.hours.end]);
   rows.push(['Weekly pause','at '+(o.weekly_pause||95)+'% of the 7-day window']);
+  if(c.budget)rows.push(['Budget',budgetText(c.budget)]);
   if((o.allow||[]).length)rows.push(['Allowed commands','<code>'+o.allow.map(esc).join('</code><br><code>')+'</code>',1]);
   if(o.sandbox)rows.push(['Sandbox',(o.egress||[]).length?tt('network only to')+' <code>'+o.egress.map(esc).join('</code> <code>')+'</code>':tt('no network'),1]);
   if((o.deny||[]).length)rows.push(['Denied commands','<code>'+o.deny.map(esc).join('</code><br><code>')+'</code>',1]);
@@ -2129,6 +2132,7 @@ function inboxItems(){const out=[];
     if(c.phase==='blocked')add('Blocked',c.reason,reading?'advisor':'you',open,reading?2:0);
     if(c.attention){const a=c.attention;add(roleName(a.role)+' needs your OK',a.summary||a.tool||'','you',a.sid?'<button class="btn small primary" data-open="'+a.sid+'">'+esc(tt('Open the '+roleName(a.role)+' session'))+'</button>':open,0);}
     if(c.alert)add('Commits are not reaching the server',c.alert.body||'','you',open,1);
+    if(c.budget&&c.budget.reached)add('The goal reached its budget',budgetText(c.budget),'you',open,0);
     if(c.phase==='done')add('Finished — give it the next goal',c.goal?plain(c.goal):'',o.auto_next&&advDecides?'advisor':'you',open,3);});
   return out.sort((a,b)=>a.rank-b.rank||(b.c.updated_at||0)-(a.c.updated_at||0));}
 const WHO_T={you:'You decide',advisor:'The advisor decides',advisor_first:'The advisor reads first, then you'};
@@ -2161,7 +2165,8 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
     '<input name="h_start" type="time" value="'+esc(h?h.start:'09:00')+'" style="width:auto"><span>–</span><input name="h_end" type="time" value="'+esc(h?h.end:'17:00')+'" style="width:auto"></div><small class="muted">At the end of the working hours a running turn stops; the crew goes on where it stopped at the next start.</small>'+
     '<div class="toggles"><label class="opt"><input type="checkbox" name="report"'+(o.report!==false?' checked':'')+'> A report when each shift ends: what was done, commits and the branch link, usage (board and notifications)</label></div>';
   out+='<div class="row2">'+(create||c_scheduled(o)?'<label>Start at <small>empty = now</small><input name="start_at" type="datetime-local" value="'+(o.start_at?localDT(o.start_at):'')+'"></label>':'')+
-    '<label>Weekly pause %<input name="weekly_pause" type="number" min="50" max="100" value="'+(o.weekly_pause||95)+'"></label>'+(create?'':'<label>Usage pause % (5 hours)<input name="quota_pause" type="number" min="50" max="100" value="'+(o.quota_pause||90)+'"></label>')+'</div>';
+    '<label>Weekly pause %<input name="weekly_pause" type="number" min="50" max="100" value="'+(o.weekly_pause||95)+'"></label>'+
+    '<label>Budget <small>weekly-limit points for this goal; empty = none</small><input name="budget" type="number" min="0" max="100" value="'+(o.budget||'')+'"></label>'+(create?'':'<label>Usage pause % (5 hours)<input name="quota_pause" type="number" min="50" max="100" value="'+(o.quota_pause||90)+'"></label>')+'</div>';
   out+='<label>Allowed commands <small>one pattern per line; ** = any arguments; URLs must be written in the pattern</small><textarea name="allow" rows="4" spellcheck="false" placeholder="make **\ncurl ** http://127.0.0.1:18080* **">'+esc((o.allow||[]).join('\n'))+'</textarea></label>';
   out+='<label>Denied commands <small>always ask you, even when allowed above; with Trusted they are refused</small><textarea name="deny" rows="2" spellcheck="false" placeholder="docker compose ** config **">'+esc((o.deny||[]).join('\n'))+'</textarea></label>';
   if(create)out+='<div class="toggles"><label class="opt"><input type="checkbox" name="sandbox"'+(o.sandbox?' checked':'')+'> '+esc(tt('Run the roles’ shell commands in Claude Code’s sandbox: writes only in the crew’s folder, network only to the domains below (set once, at creation)'))+'</label></div>'+
@@ -2181,7 +2186,7 @@ function c_scheduled(o){return o&&o.start_at&&o.start_at>Date.now();}
 function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts={};
   f.querySelectorAll('[name^="m_"]').forEach(i=>{if(i.value.trim())models[i.name.slice(2)]=i.value.trim();});
   f.querySelectorAll('[name^="e_"]').forEach(i=>{if(i.value)efforts[i.name.slice(2)]=i.value;});
-  Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,batch_nudge:E('batch_nudge').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,
+  Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,batch_nudge:E('batch_nudge').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,budget:+E('budget').value||0,
     hours:E('h_on').checked?{days:[...f.querySelectorAll('[name=h_day]:checked')].map(x=>+x.value),start:E('h_start').value,end:E('h_end').value}:null,
     allow:E('allow').value,deny:E('deny').value,push_command:E('push_command').value.trim(),request_command:E('request_command').value.trim(),commit_trailer:E('commit_trailer').value.trim(),idle_command:E('idle_command').value.trim(),
     scan_command:E('scan_command').value.trim(),report:E('report').checked});

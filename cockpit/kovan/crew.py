@@ -48,6 +48,7 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'efforts': {},           # role key -> low | medium | high | xhigh | max
                    'fresh': True,           # every milestone starts the working roles in new sessions (see retire_roles)
                    'weekly_pause': 95,      # pause when the 7-day usage window reaches this percent
+                   'budget': 0,             # weekly-limit points this goal may use; then the crew pauses and asks (0 = none)
                    'hours': None,           # {'days': [0-6, Monday = 0], 'start': 'HH:MM', 'end': 'HH:MM'}
                    'start_at': 0,           # epoch ms: the crew waits until then
                    'branch': '',            # the crew's branch (default kovan/<name> for pull requests)
@@ -78,7 +79,7 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'egress': []}
 COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'egress')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
-EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'quota_pause', 'hours', 'allow', 'deny', 'web',
+EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
                     'scout', 'scout_model', 'batch_nudge', 'scan_command', 'scan_timeout', 'report'}
@@ -272,6 +273,17 @@ def price(costs, milestones):
     if week:
         out['week'] = int(round(milestones * statistics.median(week)))
     return out
+
+
+def budget_view(crew):
+    """The goal's budget as the pages show it: its size, what the goal has used of the current allowance, and whether
+    the crew waits for you at it; None without a budget."""
+    budget = int(crew['options'].get('budget') or 0)
+    if not budget:
+        return None
+    u = crew.get('usage') or {}
+    return {'limit': budget, 'spent': u.get('goal_week', 0) - u.get('budget_base', 0), 'goal': u.get('goal_week', 0),
+            'reached': crew.get('phase') == 'paused' and crew.get('reason') == 'budget reached'}
 
 
 def team_role(crew, key):
@@ -598,6 +610,7 @@ def clean_options(options, base):
     opts['max_attempts'] = max(1, min(opts['max_attempts'], 10))
     opts['quota_pause'] = max(50, min(opts['quota_pause'], 100))
     opts['weekly_pause'] = max(50, min(opts.get('weekly_pause', 95), 100))
+    opts['budget'] = max(0, min(int(opts.get('budget') or 0), 100))
     opts['check_timeout'] = max(30, min(opts['check_timeout'], 7200))
     opts['ci_timeout'] = max(300, min(opts['ci_timeout'], 4 * 3600))
     for k in ('check', 'ci_command', 'push_command', 'idle_command', 'scan_command', 'request_command'):
@@ -697,14 +710,14 @@ REPORT_TEXT = {
            'commit': 'commit %s', 'pushed': 'pushed to %s', 'not_pushed': 'NOT pushed (%s)', 'now': 'Now: %s',
            'm': 'milestone %d/%d “%s”', 'all_done': 'all milestones are done', 'blocked': 'BLOCKED — %s (waiting for you)',
            'paused_usage': 'paused at the usage limit, resumes %s', 'paused_hours': 'resting, resumes %s',
-           'paused_you': 'paused by you', 'stopped': 'stopped', 'working': 'working', 'usage': 'Usage at the last reading (%s): %s.',
+           'paused_you': 'paused by you', 'paused_budget': 'paused at its budget (waiting for you)', 'stopped': 'stopped', 'working': 'working', 'usage': 'Usage at the last reading (%s): %s.',
            'five': '5-hour %d%%', 'five_reset': '5-hour %d%% (reset at %s)', 'week': '7-day %d%% (resets %s)', 'branch': 'Branch: %s', 'short_done': '%d done (%s)',
            'short_none': 'nothing finished'},
     'tr': {'title': '%s · vardiya raporu (%s–%s)', 'done': 'Bu vardiyada biten: %s.', 'none': 'Bu vardiyada kilometre taşı bitmedi.', 'idle': 'Bu vardiyayı kullanım sınırı aldı: iş yapılmadı.',
            'commit': 'commit %s', 'pushed': '%s dalına push edildi', 'not_pushed': 'push EDİLMEDİ (%s)', 'now': 'Şimdi: %s',
            'm': 'kilometre taşı %d/%d “%s”', 'all_done': 'bütün kilometre taşları bitti', 'blocked': 'TAKILDI — %s (seni bekliyor)',
            'paused_usage': 'kullanım sınırında duraklıyor, devam %s', 'paused_hours': 'dinleniyor, devam %s',
-           'paused_you': 'senin tarafından duraklatıldı', 'stopped': 'durduruldu', 'working': 'çalışıyor', 'usage': 'Son okumada (%s) kullanım: %s.',
+           'paused_you': 'senin tarafından duraklatıldı', 'paused_budget': 'bütçesi doldu, duraklıyor (seni bekliyor)', 'stopped': 'durduruldu', 'working': 'çalışıyor', 'usage': 'Son okumada (%s) kullanım: %s.',
            'five': '5 saatlik %%%d', 'five_reset': '5 saatlik %%%d (%s’de sıfırlandı)', 'week': '7 günlük %%%d (sıfırlanma %s)', 'branch': 'Dal: %s', 'short_done': '%d taş bitti (%s)',
            'short_none': 'biten taş yok'},
 }
@@ -1387,7 +1400,7 @@ class Crews:
                 'turn': {k: (crew.get('wait') or {}).get(k) for k in ('role', 'step', 'sent_at')} if crew.get('wait') else None,
                 'earlier': [{'goal': server.clip(x.get('goal') or '', 200), 'ended_at': x.get('ended_at'),
                              'branch': (x.get('git') or {}).get('branch')} for x in crew.get('earlier') or []],
-                'usage': self.usage_view(crew), 'estimate': self.estimate(crew)}
+                'usage': self.usage_view(crew), 'estimate': self.estimate(crew), 'budget': budget_view(crew)}
 
     def usage_view(self, crew):
         """What the crew has used so far: per role, planning, and the account's usage windows now."""
@@ -1397,7 +1410,7 @@ class Crews:
                 'week_start': u.get('week_start'), 'five_start': u.get('five_start'),
                 'week_now': (lim.get('seven_day') or {}).get('percent'), 'five_now': (lim.get('five_hour') or {}).get('percent'),
                 'week_reset': (lim.get('seven_day') or {}).get('resets_at'), 'five_reset': (lim.get('five_hour') or {}).get('resets_at'),
-                'seen': u.get('seen'),
+                'seen': u.get('seen'), 'goal_week': u.get('goal_week', 0), 'budget_base': u.get('budget_base', 0),
                 'sessions': len(crew.get('past') or []) + len(crew.get('roles') or {})}
 
     def detail(self, crew):
@@ -1555,6 +1568,10 @@ class Crews:
                             paused_reason=crew.get('reason'))   # what a waiting crew waits for comes back on resume
                 self.say(crew, 'you', 'Pause.', kind='decision')
             elif action == 'resume' and phase == 'paused':
+                if crew.get('reason') == 'budget reached':
+                    u, budget = crew.setdefault('usage', {}), int(crew['options'].get('budget') or 0)
+                    if budget and u.get('goal_week', 0) - u.get('budget_base', 0) >= budget:
+                        u['budget_base'] = u.get('goal_week', 0)        # another budget's worth, counted from now
                 crew.update(phase=crew.get('paused_from') or 'planning', reason=crew.pop('paused_reason', None),
                             resume_at=None, paused_from=None, pause_kind=None)
                 self.say(crew, 'you', 'Resume.', kind='decision')
@@ -1755,7 +1772,7 @@ class Crews:
         """Send a task to a role. Returns False when the role is busy (try again on the next tick)."""
         if crew['phase'] not in WORKING:
             return False            # paused or stopped while a background step prepared the task: it comes on resume
-        if self.off_hours(crew) or self.quota_exceeded(crew):
+        if self.off_hours(crew) or self.quota_exceeded(crew) or self.over_budget(crew):
             return False
         s = self.role_session(crew, role)
         if s.status == 'working' or s.permissions:
@@ -1764,6 +1781,9 @@ class Crews:
         if not crew.setdefault('primed', {}).get(role):
             text = charter(crew, role) + '\n\n---\n\n' + text
         crew['wait'] = {'role': role, 'step': step, 'sent_at': time.time(), 'retries': 0, 'prompt': text}
+        week = (server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}).get('seven_day') or {}
+        if week.get('percent') is not None:     # what the turn uses of the week is measured from here (note_spend)
+            crew['wait'].update(week_at=week['percent'], week_reset=week.get('resets_at'))
         crew['stats']['turns'] = crew['stats'].get('turns', 0) + 1
         s.send(text, [])
         crew['primed'][role] = True
@@ -1794,6 +1814,31 @@ class Crews:
                                                            if k != 'at'}:
             self.trace(crew, 'usage', **seen)
         crew.setdefault('usage', {})['seen'] = seen
+
+    def note_spend(self, crew, wait):
+        """The weekly-limit points a turn used: the 7-day reading when it ended minus the one when it was sent (all of
+        the reading when the window reset in between). Summed per goal in ``usage['goal_week']`` for the budget. The
+        window is the account's, so another session working at the same time counts too."""
+        w = (server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}).get('seven_day') or {}
+        if w.get('percent') is None or wait.get('week_at') is None:
+            return
+        used = w['percent'] - wait['week_at'] if w.get('resets_at') == wait.get('week_reset') else w['percent']
+        u = crew.setdefault('usage', {})
+        u['goal_week'] = u.get('goal_week', 0) + max(0, used)
+
+    def over_budget(self, crew):
+        """With a budget, the crew pauses before its next turn once the goal has used that many points of the weekly
+        limit, and waits for you: raise the budget, or resume for another budget's worth."""
+        budget = int(crew['options'].get('budget') or 0)
+        u = crew.get('usage') or {}
+        spent = u.get('goal_week', 0) - u.get('budget_base', 0)
+        if not budget or spent < budget:
+            return False
+        crew.update(paused_from=crew['phase'], phase='paused', reason='budget reached', resume_at=None, pause_kind=None,
+                    paused_reason=crew.get('reason'))
+        self.say(crew, 'finance', 'Budget reached: this goal has used %d points of the weekly limit (budget %d). Raise the '
+                 'budget, or resume for another %d points.' % (u.get('goal_week', 0), budget, budget), kind='finance')
+        return True
 
     def quota_exceeded(self, crew):
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
@@ -1858,8 +1903,10 @@ class Crews:
         if resume_at - time.time() > REST_AFTER:
             self.run_idle(crew)
 
-    def account(self, crew, role, s):
+    def account(self, crew, role, s, wait=None):
         """Add a finished turn's tokens to the role, to the milestone (or the planning) and note the usage windows."""
+        if wait:
+            self.note_spend(crew, wait)
         u = getattr(s, 'last_usage', None)
         if not u:
             return
@@ -1966,7 +2013,8 @@ class Crews:
             elif phase == 'paused':
                 at = when(crew['resume_at'] / 1000) if crew.get('resume_at') else '?'
                 kind = crew.get('pause_kind')
-                state = T['paused_usage'] % at if kind == 'quota' else T['paused_hours'] % at if kind == 'hours' else T['paused_you']
+                state = T['paused_usage'] % at if kind == 'quota' else T['paused_hours'] % at if kind == 'hours' else \
+                    T['paused_budget'] if crew.get('reason') == 'budget reached' else T['paused_you']
             elif phase == 'stopped':
                 state = T['stopped']
             else:
@@ -2135,6 +2183,7 @@ class Crews:
             'goal': crew.get('goal') or '', 'ended_at': now_ms(), 'git': crew.get('git'),
             'milestones': [{'title': m.get('title'), 'status': m.get('status')} for m in plan]})
         del crew['earlier'][:-EARLIER_LIMIT]
+        crew.setdefault('usage', {}).update(goal_week=0, budget_base=0)     # the budget is per goal
         crew.update(goal=goal, options=opts, git=git_info, git_at_start=bool(git_info), plan=None, current=0, step=None,
                     wait=None, feedback=None, plan_feedback=None, attention=None, reason=None, phase='planning',
                     advised=False, advice_rounds=0)
@@ -2182,7 +2231,7 @@ class Crews:
             self.save(crew)
         if s.status in ('ready',) and s.last_result_at and s.last_result_at >= wait['sent_at']:
             crew['wait'] = None
-            self.account(crew, wait['role'], s)
+            self.account(crew, wait['role'], s, wait)
             data = extract_json(s.last_result)
             self.traced(self.trace_reply, crew, wait, s, data)
             if wait['step'] in ('review', 'gate'):
@@ -3326,7 +3375,8 @@ class Runner(threading.Thread):
 #   stopped           nothing (delete only)                                 —
 #
 # Every phase but paused, done and stopped may also go to paused (you; the working phases also at the end of the
-# working hours and at the usage limit) and to stopped (you). An error blocks a crew in any phase but stopped. A step
+# working hours, at the usage limit and at the goal's budget — that pause has no kind and waits for you, like yours,
+# with the reason 'budget reached') and to stopped (you). An error blocks a crew in any phase but stopped. A step
 # that runs in the background (check, diff, scans, commit, CI, request, advisor) may finish after you paused or
 # stopped the crew: a stopped crew stays stopped and a paused one stays paused (see Crews.move).
 #

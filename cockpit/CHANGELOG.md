@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.18.0 — 2026-12-10
+
+**Finance keeps a budget per goal**
+- **New crew option `budget`** (weekly-limit points; off by default). Every turn adds what the 7-day window moved
+  between sending its task and its end (all of the new window when it reset in between). Before the next turn, a goal
+  that has used its budget pauses and waits for you: raise the budget and resume, or resume for one more budget's worth.
+  A new goal starts from zero. The pause keeps the state rules (no kind, no resume time, reason `budget reached`).
+- **It reaches you everywhere:** a decision card on the boss's desk (Finance carries the paper to Kovan in the office),
+  an inbox item in the control room, and a phone/webhook message with *Resume* and *Stop*. The shift report says
+  "paused at its budget".
+- **Set it where you give the job:** *Give a job* in the office and the crew options in the control room. The plan
+  approval shows the budget next to the plan's estimated cost; the Finance desk and the project summary show what the
+  goal has used of it. Crew summaries carry `budget` (`limit`, `spent`, `goal`, `reached`).
+
 ## 0.17.0 — 2026-12-10
 
 **The general manager proposes the crew and prices the plan**

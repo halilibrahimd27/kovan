@@ -243,6 +243,18 @@ class NotifierTests(CrewTestCase):
         self.assertFalse([m for m in n.look() if 'not reaching' in m.title])          # once
         self.assertFalse([m for m in self.notifier().look() if 'not reaching' in m.title])   # not again after a restart
 
+    def test_a_crew_at_its_budget_asks_from_the_phone(self):
+        n = self.notifier()
+        c = self.new(budget=5)
+        c['usage'] = {'goal_week': 6}
+        c.update(paused_from='building', phase='paused', reason='budget reached', pause_kind=None, resume_at=None)
+        self.assertEqual(len(n.look()), 1)
+        msg = self.sent()[-1]
+        self.assertIn('Test crew · reached its budget — continue?', msg['text'])
+        self.assertIn('weekly-limit points used: 6 / 5', msg['text'])
+        self.assertEqual(self.press(n, self.button('Resume')), 'Done')
+        self.assertEqual((c['phase'], c['usage']['budget_base']), ('building', 6))
+
     def test_a_blocker_the_advisor_reads_is_not_sent_until_it_comes_to_you(self):
         n = self.notifier()
         c = self.new()
