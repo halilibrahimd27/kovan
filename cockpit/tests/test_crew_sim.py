@@ -245,7 +245,7 @@ class Sim:
         self.pushes = []
         self.reject, self.block, self.limit_hits, self.milestones, self.amend, self.no_json = 0.0, 0.0, 0.0, 4, 0.0, 0.0
         self.violations, self.ticks, self.problems, self.note_at, self.hold = [], 0, [], {}, None
-        self.note_time, self.done_at, self.script = {}, {}, {}
+        self.note_time, self.done_at, self.script, self.long_turns = {}, {}, {}, 0.0
         self.tmp = tempfile.mkdtemp(prefix='kovan-sim-')
         self.state, self.work = os.path.join(self.tmp, 'state'), os.path.join(self.tmp, 'work')
         self.patches = []
@@ -301,7 +301,9 @@ class Sim:
     def turn_seconds(self, s):
         role = self.role_of(s)
         base = {'developer': 40, 'reviewer': 15, 'planner': 15}.get(role, 10) * 60
-        return base * self.rng.uniform(0.5, 1.5) if self.rng else base
+        if self.rng.random() < self.long_turns:
+            return 4 * HOUR                     # longer than kovan waits for a reply (REPLY_TIMEOUT)
+        return base * self.rng.uniform(0.5, 1.5)
 
     def role_of(self, s):
         roles = (self.crew or {}).get('roles') or {}
@@ -769,7 +771,7 @@ class RandomRunTests(unittest.TestCase):
     def drive(self, sim, rng):
         sim.milestones = rng.randint(1, 4)
         sim.reject, sim.block, sim.limit_hits = rng.choice((0, 0.2, 0.4)), rng.choice((0, 0, 0.1)), rng.choice((0, 0, 0.05))
-        sim.amend, sim.no_json = rng.choice((0, 0, 0.3)), rng.choice((0, 0, 0.1))
+        sim.amend, sim.no_json, sim.long_turns = rng.choice((0, 0, 0.3)), rng.choice((0, 0, 0.1)), rng.choice((0, 0, 0, 0.05))
         sim.meter.week, sim.meter.week_reset = rng.choice((0, 60, 90)), sim.clock.t + rng.randrange(1, 3 * DAY)
         start = rng.random()
         hours = None if start < 0.4 else {'days': sorted(rng.sample(range(7), rng.randint(3, 7))),
