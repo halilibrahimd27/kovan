@@ -61,9 +61,12 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'scan_command': '',      # kovan runs it before the security gate; its report goes to that role
                    'scan_timeout': 1800,
                    'report': True,          # with working hours: a report when a shift ends (board + notifications)
-                   'auto_next': False}      # with the advisor approving: when a goal is done, the advisor picks the next
+                   'auto_next': False,      # with the advisor approving: when a goal is done, the advisor picks the next
                                             # one from the project's own roadmap and the crew goes on
-COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor')
+                   # role isolation, new crews only (see sandbox_settings): Claude Code's sandbox for the roles' shell
+                   'sandbox': False,        # commands — writes only in the workspace, network only to these domains
+                   'egress': []}
+COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'egress')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
@@ -895,6 +898,25 @@ def _advisor(value):
             'effort': _effort(str(value['effort']).strip()) if str(value.get('effort') or '').strip() else ''}
 
 
+DOMAIN_RE = re.compile(r'^(?:\*\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$')
+
+
+def _domains(value):
+    """The domains a sandboxed crew's shell commands may reach (``*.example.com`` for its subdomains)."""
+    if isinstance(value, str):
+        value = value.replace(',', ' ').split()
+    if not isinstance(value, list):
+        raise server.KovanError('the sandbox domains are a list')
+    out = []
+    for d in value[:50]:
+        d = str(d).strip().lower()
+        if d and (len(d) > 253 or not DOMAIN_RE.match(d)):
+            raise server.KovanError('invalid sandbox domain: %s' % server.clip(d, 60))
+        if d and d not in out:
+            out.append(d)
+    return out
+
+
 def clean_options(options, base):
     """``options`` (from the UI or the API) validated over ``base``. Raises KovanError."""
     opts = dict(base)
@@ -906,7 +928,8 @@ def clean_options(options, base):
     except (TypeError, ValueError):
         raise server.KovanError('invalid crew options')
     for k, fn in (('models', lambda v: _role_map(v, _model)), ('efforts', lambda v: _role_map(v, _effort)),
-                  ('hours', _hours), ('allow', _patterns), ('deny', _patterns), ('advisor', _advisor)):
+                  ('hours', _hours), ('allow', _patterns), ('deny', _patterns), ('advisor', _advisor),
+                  ('egress', _domains)):
         if k in options:
             opts[k] = fn(options[k])
     for k in COMPLEX_OPTIONS:
@@ -1127,7 +1150,8 @@ def deny_rules(patterns):
 def role_settings(crew):
     """The Claude Code settings every role session (and the scout) starts with, as a --settings JSON value: the context
     ceiling, 5-minute cache writes, a cap on inline command output, the read guard (readguard.py) that answers a Read
-    of a whole large document with its outline, and the crew's denied commands as deny rules."""
+    of a whole large document with its outline, the crew's denied commands as deny rules, and for a sandboxed crew
+    the sandbox (sandbox_settings)."""
     settings = {'promptCacheTtl': ROLE_CACHE_TTL, 'bashOutputMaxChars': BASH_OUTPUT_CHARS,
                 'crossSessionInbound': 'refuse',     # other Claude sessions cannot message a role (or wake it up)
                 'hooks': {'PreToolUse': [{'matcher': 'Read', 'hooks': [{
@@ -1140,7 +1164,20 @@ def role_settings(crew):
     deny = deny_rules(crew['options'].get('deny'))
     if deny:
         settings['permissions'] = {'deny': deny}
+    if crew['options'].get('sandbox'):
+        settings['sandbox'] = sandbox_settings(crew['options'])
     return json.dumps(settings, separators=(',', ':'))
+
+
+def sandbox_settings(options):
+    """Claude Code's sandbox for a role's shell commands, with the keys of its settings schema (Claude Code 2.1):
+    writes stay in the session's working directory — the crew's folder — and the network is limited to the crew's
+    ``egress`` domains, refused (strictAllowlist) rather than asked about. No command may leave the sandbox
+    (allowUnsandboxedCommands), a role whose sandbox cannot start does not start at all (failIfUnavailable), and every
+    command still goes through the crew's policy (autoAllowBashIfSandboxed off)."""
+    return {'enabled': True, 'failIfUnavailable': True, 'autoAllowBashIfSandboxed': False,
+            'allowUnsandboxedCommands': False,
+            'network': {'allowedDomains': list(options.get('egress') or []), 'strictAllowlist': True}}
 
 
 def role_launch_args(crew, role):

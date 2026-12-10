@@ -374,5 +374,51 @@ class PreflightTests(CrewTestCase):
         self.assertNotEqual(c['phase'], 'blocked')
 
 
+class SandboxTests(CrewTestCase):
+    def settings(self, c):
+        return json.loads(crew.role_settings(c))
+
+    def test_off_by_default_and_existing_crews_keep_their_settings(self):
+        c = self.new()
+        self.assertFalse(c['options']['sandbox'])
+        self.assertNotIn('sandbox', self.settings(c))
+        old = dict(c, options={k: v for k, v in c['options'].items() if k not in ('sandbox', 'egress')})
+        self.assertEqual(crew.role_settings(old), crew.role_settings(c))          # a crew from before the option
+        with open(os.path.join(self.state, 'crews', c['id'] + '.json')) as f:
+            stored = json.load(f)
+        stored['options'].pop('sandbox')
+        stored['options'].pop('egress')
+        with open(os.path.join(self.state, 'crews', c['id'] + '.json'), 'w') as f:
+            json.dump(stored, f)
+        loaded = crew.Crews(self.state).items[c['id']]
+        self.assertNotIn('sandbox', self.settings(loaded))
+        self.assertEqual(crew.role_launch_args(loaded, 'developer'), crew.role_launch_args(c, 'developer'))
+
+    def test_a_sandboxed_crew_confines_the_roles_shell(self):
+        c = self.new(sandbox=True, egress=['pypi.org', '*.PythonHosted.org', 'pypi.org'])
+        self.assertEqual(self.settings(c)['sandbox'], {
+            'enabled': True, 'failIfUnavailable': True, 'autoAllowBashIfSandboxed': False, 'allowUnsandboxedCommands': False,
+            'network': {'allowedDomains': ['pypi.org', '*.pythonhosted.org'], 'strictAllowlist': True}})
+        args = crew.role_launch_args(c, 'developer')
+        self.assertIn('"sandbox":{"enabled":true', [a for a in args if a.startswith('--settings=')][0])
+        self.assertEqual(self.settings(self.new_in('b', sandbox=True))['sandbox']['network']['allowedDomains'], [])
+
+    def new_in(self, sub, **opts):
+        options = {'check': '', 'plan_approval': False, 'scout': False}
+        options.update(opts)
+        return self.crews.create('Other', 'Build it.', '', 'goal', os.path.join(self.tmp, sub), options)
+
+    def test_domains_are_validated_and_the_option_is_fixed_once_a_crew_exists(self):
+        for bad in (['*'], ['http://x.org'], ['a b'], 'x..org', ['-x.org'], {'a': 1}):
+            with self.assertRaises(server.KovanError):
+                crew.clean_options({'egress': bad}, crew.DEFAULT_OPTIONS)
+        self.assertEqual(crew.clean_options({'egress': 'a.org, b.org'}, crew.DEFAULT_OPTIONS)['egress'], ['a.org', 'b.org'])
+        c = self.new()
+        for key in ('sandbox', 'egress'):
+            with self.assertRaises(server.KovanError):
+                self.crews.update_options(c['id'], {key: True if key == 'sandbox' else ['a.org']})
+        self.assertFalse(c['options']['sandbox'])
+
+
 if __name__ == '__main__':
     unittest.main()
