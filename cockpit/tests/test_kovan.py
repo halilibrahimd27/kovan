@@ -65,18 +65,20 @@ class HelperTests(unittest.TestCase):
         st = os.lstat(os.path.dirname(path))
         self.assertTrue(server.stat_is_private_dir(st))
 
-    def test_login_path_only_replaces_a_minimal_path(self):
+    def test_the_login_shell_path_only_replaces_a_minimal_path(self):
         class R:
             returncode, stdout = 0, '/opt/homebrew/bin:/usr/bin:/bin\n'
         calls = []
         runner = lambda cmd, **kw: calls.append(cmd) or R()       # noqa: E731
-        self.assertIsNone(server.login_path({'PATH': '/opt/homebrew/bin:/usr/bin'}, runner))
-        self.assertEqual(calls, [])
-        got = server.login_path({'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'SHELL': '/bin/zsh', 'HOME': '/nonexistent'}, runner)
-        self.assertEqual(got, '/opt/homebrew/bin:/usr/bin:/bin')
-        self.assertEqual(calls[0][:2], ['/bin/zsh', '-l'])
+        isdir = lambda p: p in ('/opt/homebrew/bin', '/usr/bin', '/bin')    # noqa: E731
+        got = server.effective_path({'PATH': '/usr/local/bin:/usr/bin', 'HOME': '/nonexistent'}, runner, isdir)[0]
+        self.assertEqual(got, '/usr/local/bin:/usr/bin:/opt/homebrew/bin:/bin')     # a real PATH: kept first, extended
+        got = server.effective_path({'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'SHELL': '/bin/zsh', 'HOME': '/nonexistent'},
+                                    runner, isdir)[0]
+        self.assertEqual(got, '/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin')
+        self.assertEqual(calls[-1][:2], ['/bin/zsh', '-l'])
         R.returncode = 1
-        self.assertIsNone(server.login_path({'PATH': '/usr/bin:/bin'}, runner))
+        self.assertEqual(server.effective_path({'PATH': '/usr/bin:/bin'}, runner, isdir)[0], '/usr/bin:/bin:/opt/homebrew/bin')
 
     def test_journal_with_day_groups_and_entries(self):
         text = ('# Log\n\n## 12 Kasım 2026\n\n### Envanter\nservers\n### Kararlar\nchoices\n\n'
