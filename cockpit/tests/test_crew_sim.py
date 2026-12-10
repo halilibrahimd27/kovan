@@ -235,7 +235,7 @@ class Sim:
         self.completed, self.deliveries = collections.Counter(), collections.Counter()
         self.push_ok = lambda: True
         self.pushes = []
-        self.reject, self.block, self.limit_hits, self.milestones = 0.0, 0.0, 0.0, 4
+        self.reject, self.block, self.limit_hits, self.milestones, self.amend = 0.0, 0.0, 0.0, 4, 0.0
         self.violations, self.ticks, self.problems, self.note_at, self.hold = [], 0, [], {}, None
         self.tmp = tempfile.mkdtemp(prefix='kovan-sim-')
         self.state, self.work = os.path.join(self.tmp, 'state'), os.path.join(self.tmp, 'work')
@@ -301,7 +301,12 @@ class Sim:
                 return fenced({'verdict': 'changes', 'summary': 'Needs a test.', 'issues': []})
             return fenced({'verdict': 'approve', 'summary': 'Good.', 'issues': [], 'commit_message': 'feat: a step'})
         if step == 'replan':
+            if self.rng.random() < self.amend:
+                return fenced({'action': 'amend', 'reason': 'tighter', 'milestones': [
+                    {'title': 'Amended %d' % i, 'goal': 'x', 'acceptance': ['works']} for i in range(self.rng.randint(1, 2))]})
             return fenced({'action': 'continue', 'reason': 'on track'})
+        if step == 'test' and self.rng.random() < self.reject:
+            return fenced({'status': 'fail', 'summary': 'a test fails', 'failures': 'test_x'})
         return fenced({'status': 'done', 'verdict': 'approve', 'summary': 'ok', 'findings': []})
 
     def finish_turns(self):
@@ -310,10 +315,10 @@ class Sim:
                 s.finish(self.answer(s))
 
     # ---- driving
-    def start(self, mode='goal', **opts):
+    def start(self, mode='goal', team=None, **opts):
         options = {'check': '', 'plan_approval': False, 'replan': 'auto', 'scout': False, 'trace': True}
         options.update(opts)
-        self.crew = self.crews.create('Sim crew', 'Build a simulated thing.', 'tools', mode, self.work, options)
+        self.crew = self.crews.create('Sim crew', 'Build a simulated thing.', 'tools', mode, self.work, options, team=team)
         self.before = crew.invariant_state(self.crew)
         self.check('create')
         return self.crew
@@ -372,12 +377,14 @@ class Sim:
                 return True
         return False
 
-    def restart(self):
-        """kovan restarts: background steps die with it, sessions are gone, the crews load from the state dir."""
+    def restart(self, sessions_survive=False):
+        """kovan restarts: background steps die with it, the crews load from the state dir; the role sessions are gone
+        too, or kept running by the session holder."""
         self.log('restart')
         self.restarted = True
         self.jobs.queue.clear()
-        server.MANAGER.restart()
+        if not sessions_survive:
+            server.MANAGER.restart()
         self.crews = SimCrews(self, self.state)
         self.crew = self.crews.items[self.crew['id']]
         self.check('restart')
@@ -617,13 +624,15 @@ class RandomRunTests(unittest.TestCase):
     def drive(self, sim, rng):
         sim.milestones = rng.randint(1, 4)
         sim.reject, sim.block, sim.limit_hits = rng.choice((0, 0.2, 0.4)), rng.choice((0, 0, 0.1)), rng.choice((0, 0, 0.05))
+        sim.amend = rng.choice((0, 0, 0.3))
         sim.meter.week, sim.meter.week_reset = rng.choice((0, 60, 90)), sim.clock.t + rng.randrange(1, 3 * DAY)
         start = rng.random()
         hours = None if start < 0.4 else {'days': sorted(rng.sample(range(7), rng.randint(3, 7))),
                                           'start': '%02d:00' % rng.randrange(0, 12), 'end': '%02d:30' % rng.randrange(13, 24)}
         opts = dict(hours=hours, quota_pause=rng.choice((80, 90, 100)), weekly_pause=rng.choice((90, 95, 100)),
                     replan=rng.choice(('auto', 'always')), max_attempts=rng.choice((2, 3)),
-                    milestone_approval=rng.random() < 0.2, plan_approval=rng.random() < 0.3)
+                    milestone_approval=rng.random() < 0.2, plan_approval=rng.random() < 0.3, tester=rng.random() < 0.2,
+                    team=rng.choice((None, None, ['security'], ['docs'], ['performance', 'security'])))
         if rng.random() < 0.5:
             opts.update(branch='kovan/sim', push=True, push_command='push {branch}')
             fail_until = sim.clock.t + rng.randrange(0, DAY)
@@ -660,13 +669,15 @@ class RandomRunTests(unittest.TestCase):
                 n_notes += 1
                 sim.note('note %d' % n_notes, role, ms)
             elif r < 0.065:
-                sim.restart()
+                sim.restart(sessions_survive=rng.random() < 0.4)
                 c = sim.crew
             elif r < 0.068:
                 sim.meter.use(rng.choice((30, 60, 100)), rng.choice((0, 10)))
             elif r < 0.07:
                 if hours:
-                    c['options']['hours'] = dict(hours, end='%02d:%02d' % (rng.randrange(13, 24), rng.randrange(60)))
+                    sim.crews.update_options(c['id'], {'hours': dict(hours, end='%02d:%02d' % (rng.randrange(13, 24),
+                                                                                               rng.randrange(60)))})
+                    sim.check('settings')
             elif r < 0.0702:
                 sim.act('stop')
         self.assertTrue(all(v <= 1 for v in sim.completed.values()), ('milestone completed twice', sim.completed))

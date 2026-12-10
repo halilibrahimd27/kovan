@@ -399,7 +399,9 @@ flowchart LR
 - **Crews.** A small orchestrator loop inside the server drives each crew's role sessions through the same
   stream-json channel: it sends a role its task (with the role's charter on the first turn), waits for the
   turn's result, reads the JSON object the role ends its reply with, and decides the next step. Crews are
-  plain JSON files in `~/.local/state/kovan/crews/`, so they survive restarts like the sessions do.
+  plain JSON files in `~/.local/state/kovan/crews/`, so they survive restarts like the sessions do; each crew's
+  boardroom is appended to its own `<id>.board.jsonl` beside it (the views keep the last 800 lines). The phases a
+  crew moves through and the rules its state keeps are a table in `crew.py` (`PHASE_MOVES`, `check_invariants`).
 - **Holder.** Those `claude` processes belong to a tiny separate process (`kovan.holder`) rather than the web
   server. When the server restarts, it reconnects and the holder replays the current turn — including any
   question that is still waiting for you — so nothing is lost.
@@ -429,6 +431,7 @@ model and how to report a vulnerability.
 
 ```bash
 python -m unittest discover -s tests -v           # synthetic data and fake role sessions; no Claude Code needed
+python -m unittest tests.test_crew_sim -v         # days of simulated crews on a fake clock, invariants every tick
 python3 -m kovan --demo --no-browser                 # then:
 node scripts/take-screenshots.mjs                   # regenerates docs/screenshots (Node 22+, Chrome)
 node scripts/make-gif.mjs                           # regenerates docs/boardroom.gif (also needs ffmpeg)

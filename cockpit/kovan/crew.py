@@ -20,6 +20,7 @@ import shlex
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -115,7 +116,8 @@ SECRET_RULES = ('Read(**/.env)', 'Edit(**/.env)', 'Write(**/.env)', 'Read(**/.en
 ADVISOR_TIMEOUT = 1500
 CI_POLL = 20                # seconds between two looks at the CI
 CI_FIRST_SEEN = 300         # give up when no CI result at all appears for a commit within this many seconds
-BOARD_LIMIT = 800
+BOARD_LIMIT = 800           # boardroom entries a crew keeps in memory (and in its views); the rest stay in its board file
+BOARD_FILE_MAX = 8 << 20    # a board file larger than this is cut to its last BOARD_LIMIT entries when kovan starts
 REPLY_TIMEOUT = 3 * 3600
 
 LANGUAGE_NOTE = {'tr': '\n\nWrite all prose — summaries, explanations, plans, reviews, questions — in Turkish. Keep code, '
@@ -1164,6 +1166,38 @@ def now_ms():
     return int(time.time() * 1000)
 
 
+def board_line(entry):
+    return json.dumps(entry, ensure_ascii=False, separators=(',', ':')) + '\n'
+
+
+def read_tail(path, limit):
+    """The last ``limit`` JSON objects of a JSON-lines file, read from its end: (entries, file size, whether the file
+    ends with a whole line). Lines that do not parse are skipped."""
+    try:
+        with open(path, 'rb') as f:
+            size = f.seek(0, os.SEEK_END)
+            pos, data = size, b''
+            while pos > 0 and data.count(b'\n') <= limit:
+                n = min(1 << 16, pos)
+                pos -= n
+                f.seek(pos)
+                data = f.read(n) + data
+    except OSError:
+        return [], 0, True
+    lines = data.split(b'\n')
+    if pos > 0:
+        lines = lines[1:]                   # the first line read may be cut
+    out = []
+    for raw in lines:
+        try:
+            entry = json.loads(raw) if raw.strip() else None
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            out.append(entry)
+    return out[-limit:], size, data.endswith(b'\n') or not data
+
+
 def extract_json(text):
     """The last JSON object in a reply: a ```json block if present, else the last balanced {...}."""
     text = text or ''
@@ -1471,6 +1505,7 @@ class Crews:
         self.busy = {}          # crew id -> background operation name (check, commit…)
         self.retrying = set()   # crew ids whose unpushed commits are being pushed again
         self.role_index = {}
+        self.inline_board = set()   # crews whose JSON still holds the board (before 0.12.3): moved out on their next save
         if not read_only and os.path.isdir(self.dir):
             for name in sorted(os.listdir(self.dir)):
                 if name.endswith('.json'):
@@ -1478,6 +1513,7 @@ class Crews:
                         with open(os.path.join(self.dir, name), encoding='utf-8') as f:
                             crew = json.load(f)
                         if isinstance(crew, dict) and crew.get('id'):
+                            self.load_board(crew)
                             self.items[crew['id']] = crew
                     except (OSError, ValueError):
                         server.log('could not read crew %s' % name)
@@ -1516,11 +1552,61 @@ class Crews:
         if self.read_only:
             return
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
-        path = os.path.join(self.dir, crew['id'] + '.json')
-        tmp = path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(crew, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        if crew['id'] in self.inline_board:
+            # The first save after an upgrade: the whole board goes to the board file, then the JSON without it.
+            self.write_private(self.board_path(crew['id']), ''.join(board_line(e) for e in crew.get('board') or []))
+            self.inline_board.discard(crew['id'])
+        self.write_private(os.path.join(self.dir, crew['id'] + '.json'),
+                           json.dumps({k: v for k, v in crew.items() if k != 'board'}, ensure_ascii=False, indent=1))
+
+    def write_private(self, path, text):
+        """Replace a state file atomically (a crash leaves the old one or the new one), readable by you only."""
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.' + os.path.basename(path) + '.', suffix='.tmp')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
+
+    # ---- the boardroom: an append-only board file per crew (<id>.board.jsonl, 0600); the last BOARD_LIMIT entries
+    # stay in crew['board'] for every reader (views, notifications, shift reports), the JSON file no longer holds them.
+    def board_path(self, crew_id):
+        return os.path.join(self.dir, crew_id + '.board.jsonl')
+
+    def append_board(self, crew, entry):
+        if self.read_only:
+            return
+        try:
+            os.makedirs(self.dir, mode=0o700, exist_ok=True)
+            fd = os.open(self.board_path(crew['id']), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            try:
+                os.write(fd, board_line(entry).encode('utf-8'))
+            finally:
+                os.close(fd)
+        except OSError as e:
+            server.log('could not write the board of crew %s: %s' % (crew['id'], e))
+
+    def load_board(self, crew):
+        """The crew's recent board from its board file. A JSON from before 0.12.3 still holds its board: it is kept as
+        it is (plus any line the board file got after it) and moved to the board file on the next save."""
+        path = self.board_path(crew['id'])
+        tail, size, whole = read_tail(path, BOARD_LIMIT)
+        if isinstance(crew.get('board'), list):
+            seen = {e.get('id') for e in crew['board'] if isinstance(e, dict)}
+            crew['board'] = (crew['board'] + [e for e in tail if e.get('id') not in seen])[-BOARD_LIMIT:]
+            self.inline_board.add(crew['id'])
+            return
+        crew['board'] = tail
+        if size > BOARD_FILE_MAX or (size and not whole):
+            try:                    # cut a board file that grew too large; drop a line a crash left half written
+                self.write_private(path, ''.join(board_line(e) for e in tail))
+            except OSError:
+                pass
 
     def directories(self):
         return sorted({c['dir'] for c in self.items.values() if c.get('dir')})
@@ -1555,6 +1641,7 @@ class Crews:
             return
         board.append({'id': secrets.token_hex(4), 'ts': now_ms(), 'speaker': speaker, 'to': to, 'kind': kind,
                       'text': server.clip(text, 6000), 'milestone': milestone})
+        self.append_board(crew, board[-1])
         self.trace(crew, 'board', speaker=speaker, to=to, board_kind=kind, milestone=milestone, text=text)
         del board[:-BOARD_LIMIT]
         if save:
@@ -1742,10 +1829,11 @@ class Crews:
                 self.revision += 1
                 self.reindex()
                 if not self.read_only:
-                    try:
-                        os.remove(os.path.join(self.dir, crew_id + '.json'))
-                    except OSError:
-                        pass
+                    for path in (os.path.join(self.dir, crew_id + '.json'), self.board_path(crew_id)):
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
                 server.BUS.publish({'type': 'crew', 'id': crew_id})
                 server.log('action: crew deleted %s' % crew_id)
                 return {'ok': True}
