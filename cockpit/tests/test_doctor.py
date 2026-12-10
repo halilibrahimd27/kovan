@@ -367,6 +367,17 @@ class PreflightTests(CrewTestCase):
         for label in crew.PREFLIGHT_TR:
             self.assertIn(label, [lbl for _, lbl in doctor.COMMANDS])
 
+    def test_a_push_that_fails_for_a_missing_program_says_so(self):
+        """A helper script that calls a program kovan's PATH lacks exits 127 deep inside; the push error says what that
+        means instead of only the helper's last words."""
+        helper = executable(os.path.join(self.tmp, 'forge-push'), '#!/bin/sh\nno-such-forge-cli push "$1" 2>/dev/null\n')
+        from kovan import ci
+        ok, err = ci.push(self.work, {'branch': 'b'}, '%s {branch}' % helper)
+        self.assertFalse(ok)
+        self.assertTrue(err.startswith('a program was not found (exit 127); `kovan --doctor` shows the PATH kovan uses'), err)
+        ok, err = ci.push(self.work, {'branch': 'b'}, '%s -c "import sys; sys.exit(3)"' % PY)
+        self.assertEqual((ok, err), (False, ''))
+
     def test_a_preflight_error_never_stops_the_crew(self):
         c = self.new()
         with mock.patch.object(doctor, 'check_commands', side_effect=RuntimeError('boom')):

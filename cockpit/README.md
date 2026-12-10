@@ -391,7 +391,8 @@ Crews run the same command check themselves, without running anything, when they
 starts, whenever they resume from a pause (a new shift, the end of a usage pause, *Resume*) and when you change a
 command. They check only the commands they actually run: a CI status command without the CI gate is skipped.
 A program that cannot be found gets one *attention* line in the boardroom and one notification per problem. The
-crew goes on either way.
+crew goes on either way. A helper script can still call a program that is missing; when a push command exits with
+127 (the shell's "command not found"), the push error says so.
 
 **One PATH for every launcher.** A terminal, the macOS app, launchd and `env -i` all give kovan a different
 environment. At start kovan keeps the PATH it was given, leaves out relative and empty entries, and appends the
