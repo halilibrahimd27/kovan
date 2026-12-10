@@ -75,6 +75,8 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                                             # created before it read the option as off: see role_tools)
                    'skills': {},            # role key -> skill names from the library (skills.py); a new crew gets
                                             # skills.DEFAULTS unless you choose
+                   'shares': {},            # role key -> percent of the goal's budget that department may use (with a
+                                            # budget; over it the crew asks before the role's next turn)
                    'when_needed': True,     # the Tester and the gates sit out a change to documentation only (sits_out)
                    'routing': True,         # the Planner sizes each milestone; roles without a model of their own get
                                             # one by that size (routed_model). Both off for crews created before.
@@ -87,13 +89,13 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    # role isolation, new crews only (see sandbox_settings): Claude Code's sandbox for the roles' shell
                    'sandbox': False,        # commands — writes only in the workspace, network only to these domains
                    'egress': []}
-COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'egress', 'skills')
+COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'egress', 'skills', 'shares')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
                     'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report',
-                    'when_needed', 'routing', 'skills'}
+                    'when_needed', 'routing', 'skills', 'shares'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -298,8 +300,39 @@ def budget_view(crew):
     if not budget:
         return None
     u = crew.get('usage') or {}
-    return {'limit': budget, 'spent': u.get('goal_week', 0) - u.get('budget_base', 0), 'goal': u.get('goal_week', 0),
-            'reached': crew.get('phase') == 'paused' and crew.get('reason') == 'budget reached'}
+    out = {'limit': budget, 'spent': u.get('goal_week', 0) - u.get('budget_base', 0), 'goal': u.get('goal_week', 0),
+           'reached': crew.get('phase') == 'paused' and crew.get('reason') == 'budget reached'}
+    shares = crew['options'].get('shares') or {}
+    if shares:          # each department's share: what it has used of its current allowance, in points
+        pts, base = role_points(crew), u.get('share_base') or {}
+        out['shares'] = {r: {'share': p, 'used': round(pts.get(r, 0.0) - base.get(r, 0.0), 1)} for r, p in shares.items()}
+    if crew.get('phase') == 'paused' and crew.get('reason') == 'department budget reached':
+        out['share_reached'] = crew.get('share_role')
+    return out
+
+
+USAGE_KEYS = ('turns', 'in', 'out', 'cache_read', 'cache_write', 'resent')
+
+
+def goal_roles(crew):
+    """Each role's usage in the current goal: the crew's totals minus what they were when the goal started."""
+    u = crew.get('usage') or {}
+    base = u.get('goal_roles_base') or {}
+    out = {}
+    for role, x in (u.get('roles') or {}).items():
+        b = base.get(role) or {}
+        row = {k: (x.get(k) or 0) - (b.get(k) or 0) for k in USAGE_KEYS}
+        if any(row.values()):
+            out[role] = row
+    return out
+
+
+def role_points(crew):
+    """Each department's share of the weekly-limit points the goal used, by its weighted tokens. Codex roles spend
+    another plan and are left out."""
+    roles = {r: economy.weighted(x) for r, x in goal_roles(crew).items() if providers.provider_of(crew, r) == 'claude'}
+    total, week = sum(roles.values()), (crew.get('usage') or {}).get('goal_week', 0)
+    return {r: (week * w / total if total > 0 else 0.0) for r, w in roles.items()}
 
 
 def team_role(crew, key):
@@ -674,6 +707,29 @@ def _skill_map(value):
     return out
 
 
+def _share_map(value):
+    """{role: percent 1-100} of the goal's budget a department may use."""
+    if value in (None, ''):
+        return {}
+    if not isinstance(value, dict):
+        raise server.KovanError('expected {role: percent}')
+    out = {}
+    for role, v in value.items():
+        role = str(role).strip()
+        if not re.match(r'^[a-z0-9_-]{1,40}$', role):
+            raise server.KovanError('invalid role key: %s' % server.clip(role, 40))
+        if v in (None, '', 0, '0'):
+            continue
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            raise server.KovanError('the share of %s must be a whole percent' % role)
+        if not 1 <= v <= 100:
+            raise server.KovanError('the share of %s must be between 1 and 100' % role)
+        out[role] = v
+    return out
+
+
 def _role_map(value, check):
     if value in (None, ''):
         return {}
@@ -773,7 +829,7 @@ def clean_options(options, base):
         raise server.KovanError('invalid crew options')
     for k, fn in (('models', lambda v: _role_map(v, _model)), ('efforts', lambda v: _role_map(v, _effort)),
                   ('hours', _hours), ('allow', _patterns), ('deny', _patterns), ('advisor', _advisor),
-                  ('egress', _domains), ('skills', _skill_map)):
+                  ('egress', _domains), ('skills', _skill_map), ('shares', _share_map)):
         if k in options:
             opts[k] = fn(options[k])
     for k in COMPLEX_OPTIONS:
@@ -1855,6 +1911,9 @@ class Crews:
                     u, budget = crew.setdefault('usage', {}), int(crew['options'].get('budget') or 0)
                     if budget and u.get('goal_week', 0) - u.get('budget_base', 0) >= budget:
                         u['budget_base'] = u.get('goal_week', 0)        # another budget's worth, counted from now
+                if crew.get('reason') == 'department budget reached' and crew.get('share_role'):
+                    role = crew.pop('share_role')
+                    crew.setdefault('usage', {}).setdefault('share_base', {})[role] = role_points(crew).get(role, 0.0)
                 crew.update(phase=crew.get('paused_from') or 'planning', reason=crew.pop('paused_reason', None),
                             resume_at=None, paused_from=None, pause_kind=None)
                 self.say(crew, 'you', 'Resume.', kind='decision')
@@ -2089,7 +2148,7 @@ class Crews:
         """Send a task to a role. Returns False when the role is busy (try again on the next tick)."""
         if crew['phase'] not in WORKING:
             return False            # paused or stopped while a background step prepared the task: it comes on resume
-        if self.off_hours(crew) or self.quota_exceeded(crew) or self.over_budget(crew):
+        if self.off_hours(crew) or self.quota_exceeded(crew) or self.over_budget(crew) or self.over_share(crew, role):
             return False
         s = self.role_session(crew, role)
         if s.status == 'working' or s.permissions:
@@ -2156,6 +2215,63 @@ class Crews:
         self.say(crew, 'finance', 'Budget reached: this goal has used %d points of the weekly limit (budget %d). Raise the '
                  'budget, or resume for another %d points.' % (u.get('goal_week', 0), budget, budget), kind='finance')
         return True
+
+    def over_share(self, crew, role):
+        """With a budget and a share for this department, the crew pauses before the role's next turn once the role
+        has used its share of the budget, and asks you: raise its share or the budget, or resume to give it another
+        share."""
+        budget, share = int(crew['options'].get('budget') or 0), (crew['options'].get('shares') or {}).get(role)
+        if not budget or not share:
+            return False
+        used = role_points(crew).get(role, 0.0) - ((crew.get('usage') or {}).get('share_base') or {}).get(role, 0.0)
+        limit = budget * share / 100.0
+        if used < limit:
+            return False
+        crew.update(paused_from=crew['phase'], phase='paused', reason='department budget reached', resume_at=None,
+                    pause_kind=None, paused_reason=crew.get('reason'), share_role=role)
+        self.say(crew, 'finance', 'Department budget reached: the %s has used about %.1f points of the weekly limit; its '
+                 'share is %d%% of the %d-point budget (%.1f points). Raise its share or the budget, or resume to give it '
+                 'another share.' % (role_title(crew, role), used, share, budget, limit), kind='finance')
+        return True
+
+    def closing_accounts(self, crew):
+        """The finance desk closes the goal's books: milestones, turns and the weekly points it used, each department's
+        share of the spend, who went over its share, where the resent context went, what Codex roles used."""
+        roles = goal_roles(crew)
+        claude = {r: economy.weighted(x) for r, x in roles.items() if providers.provider_of(crew, r) == 'claude'}
+        total = sum(claude.values())
+        if total <= 0:
+            return
+        u, o = crew.get('usage') or {}, crew['options']
+        pts, week = role_points(crew), u.get('goal_week', 0)
+        plan = (crew.get('plan') or {}).get('milestones') or []
+        done = sum(1 for m in plan if m.get('status') == 'done')
+        rows = sorted(claude.items(), key=lambda kv: -kv[1])
+        by = ', '.join('%s %d%%%s' % (role_title(crew, r), round(100 * w / total), ' (≈%.1f)' % pts[r] if week else '')
+                       for r, w in rows if round(100 * w / total) >= 1)
+        text = 'Closing accounts: %d of %d milestones done, %d role turns%s. By department: %s.' % (
+            done, len(plan), sum(x.get('turns', 0) for x in roles.values()),
+            ', %d points of the weekly limit' % week if week else '', by)
+        budget = int(o.get('budget') or 0)
+        over = [r for r, share in (o.get('shares') or {}).items() if budget and pts.get(r, 0) >= budget * share / 100.0]
+        if over:
+            text += ' Over their share: %s.' % ', '.join('%s (%d%%)' % (role_title(crew, r), o['shares'][r]) for r in over)
+        spend = {}
+        for m in plan:          # this goal's milestones (the roles' rows add up every goal)
+            for kind, row in ((m.get('usage') or {}).get('spend') or {}).items():
+                acc = spend.setdefault(kind, [0, 0])
+                acc[0] += row[0]
+                acc[1] += row[1]
+        top = economy.top_spend(spend)
+        if top:
+            text += ' Largest share of the resent context: %s (%d%%).' % (SPEND_WORDS.get(top[0], top[0]), top[1])
+        codex = [r for r in roles if r not in claude]
+        if codex:
+            text += ' On Codex (your OpenAI plan): %s.' % ', '.join(
+                '%s %s output tokens' % (role_title(crew, r), economy.kilo(roles[r]['out'])) for r in codex)
+        crew['accounts'] = {'at': now_ms(), 'week': week, 'roles': {r: round(100 * w / total) for r, w in rows},
+                            'points': {r: round(pts.get(r, 0), 1) for r in claude}, 'over': over}
+        self.say(crew, 'finance', text, kind='finance', save=False)
 
     def quota_exceeded(self, crew):
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
@@ -2341,7 +2457,8 @@ class Crews:
                 at = when(crew['resume_at'] / 1000) if crew.get('resume_at') else '?'
                 kind = crew.get('pause_kind')
                 state = T['paused_usage'] % at if kind == 'quota' else T['paused_hours'] % at if kind == 'hours' else \
-                    T['paused_budget'] if crew.get('reason') == 'budget reached' else T['paused_you']
+                    T['paused_budget'] if crew.get('reason') in ('budget reached', 'department budget reached') else \
+                    T['paused_you']
             elif phase == 'stopped':
                 state = T['stopped']
             else:
@@ -2510,7 +2627,8 @@ class Crews:
             'goal': crew.get('goal') or '', 'ended_at': now_ms(), 'git': crew.get('git'),
             'milestones': [{'title': m.get('title'), 'status': m.get('status')} for m in plan]})
         del crew['earlier'][:-EARLIER_LIMIT]
-        crew.setdefault('usage', {}).update(goal_week=0, budget_base=0)     # the budget is per goal
+        crew.setdefault('usage', {}).update(goal_week=0, budget_base=0, share_base={},     # the budget is per goal
+                                            goal_roles_base=json.loads(json.dumps((crew.get('usage') or {}).get('roles') or {})))
         crew.update(goal=goal, options=opts, git=git_info, git_at_start=bool(git_info), plan=None, current=0, step=None,
                     wait=None, feedback=None, plan_feedback=None, attention=None, reason=None, phase='planning',
                     advised=False, advice_rounds=0)
@@ -3075,6 +3193,7 @@ class Crews:
             if crew['options'].get('pr') and crew.get('git') and not crew['git'].get('pr_done'):
                 return self.run_background(crew, 'pr', self.do_pr, None)
             crew.update(phase='done', reason=None, step=None)
+            self.closing_accounts(crew)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
             return
@@ -3106,7 +3225,8 @@ class Crews:
             self.save(crew)
         elif step.startswith('extra:'):
             role = team_role(crew, step[6:])
-            self.ask(crew, role['key'], 'extra', self.extra_task(crew, m, role))
+            if role.get('preset') == 'docs' or not self.sits_out(crew, m, role['key'], step):
+                self.ask(crew, role['key'], 'extra', self.extra_task(crew, m, role))
         elif step.startswith('gate:'):
             self.run_background(crew, 'diff', self.do_gate, m)
         elif step == 'check':
@@ -3139,8 +3259,8 @@ class Crews:
         threading.Thread(target=work, daemon=True, name='crew-' + name).start()
 
     def sits_out(self, crew, m, key, step):
-        """A change to documentation only needs no Tester and no gate (option when_needed): the role is skipped, the
-        milestone goes on. Its log and the boardroom say so."""
+        """A change to documentation only needs no Tester, no gate and no build role but the Documenter (option
+        when_needed): the role is skipped, the milestone goes on. Its log and the boardroom say so."""
         if not crew['options'].get('when_needed'):
             return False
         paths = docs_only(crew)
@@ -3687,6 +3807,7 @@ class Crews:
                     self.say(crew, 'kovan', 'Could not open the %s request: push failed: %s' % (kind, err), kind='status',
                              save=False)
                 self.move(crew, 'done', reason=None, step=None)
+                self.closing_accounts(crew)
                 self.say(crew, 'kovan', 'All milestones are done.', kind='done')
                 self.run_idle(crew)
             return
@@ -3709,6 +3830,7 @@ class Crews:
             else:
                 self.say(crew, 'kovan', 'Could not open the %s request: %s' % (kind, msg or err), kind='status', save=False)
             self.move(crew, 'done', reason=None, step=None)
+            self.closing_accounts(crew)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
 
@@ -3745,6 +3867,7 @@ class Crews:
             self.save(crew)
         elif crew['current'] >= len(crew['plan']['milestones']):
             self.move(crew, 'done', reason=None, step=None)
+            self.closing_accounts(crew)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
         elif crew['options']['milestone_approval']:

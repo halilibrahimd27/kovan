@@ -958,7 +958,7 @@ function phaseLabel(v) {
   return v.phase || '';
 }
 const ASKS = ['plan_review', 'milestone_review', 'choosing', 'blocked'];
-const overBudget = v => v.phase === 'paused' && !!(v.budget && v.budget.reached);
+const overBudget = v => v.phase === 'paused' && !!(v.budget && (v.budget.reached || v.budget.share_reached));   // the goal's budget or a department's share
 const isAsk = v => ASKS.includes(v.phase) || overBudget(v);     // a crew at its budget waits for you as well
 function signFor(team) {
   const v = team.view, el = team.pod.sign, prog = v.progress && v.progress.total ? ' · ' + v.progress.done + '/' + v.progress.total : '';
@@ -1128,9 +1128,12 @@ function boardNews(vs) {
 
 /* ---- the boss's desk: decisions ---- */
 // The goal's budget (crew.budget_view): "12 / 20 points of the weekly limit"
-function budgetText(b) {
+function budgetText(b, v) {
+  const roleLabel = k => roleTitle({ view: v || {} }, k);
   return (LANG === 'tr' ? 'Bütçe: haftalık limitten ' + Math.round(b.spent) + ' / ' + b.limit + ' puan' : 'Budget: ' + Math.round(b.spent) + ' of ' + b.limit + ' weekly-limit points') +
-    (b.reached ? (LANG === 'tr' ? ' — doldu' : ' — reached') : '');
+    (b.reached ? (LANG === 'tr' ? ' — doldu' : ' — reached') : '') +
+    (b.share_reached ? (LANG === 'tr' ? ' — ' + roleLabel(b.share_reached) + ' payını doldurdu' : ' — the ' + roleLabel(b.share_reached) + ' reached its share') : '') +
+    Object.entries(b.shares || {}).map(([k, x]) => ' · ' + roleLabel(k) + ' ' + x.used.toFixed(1) + '/' + (b.limit * x.share / 100).toFixed(1)).join('');
 }
 // What a plan is likely to cost (crew.price): "6 milestones ≈ 2.0 five-hour windows, about 18% of the week (…)"
 function costText(e) {
@@ -1147,13 +1150,13 @@ function renderDesk(vs) {
   if (!vs.length) { const d = document.createElement('div'); d.className = 'dec'; d.style.borderLeftColor = '#8d8798'; d.textContent = t('noCrew'); box.appendChild(d); return; }
   for (const v of vs.filter(x => isAsk(x) || (x.phase === 'paused' && !x.pause_kind))) {
     const d = document.createElement('div'); d.className = 'dec';
-    const over = v.phase === 'paused' && v.budget && v.budget.reached;
+    const over = overBudget(v);
     const title = v.phase === 'plan_review' ? t('dPlan') : v.phase === 'milestone_review' ? t('dMs') : v.phase === 'choosing' ? t('dChoose') : v.phase === 'blocked' ? t('dBlocked') : over ? t('dBudget') : t('pPaused');
     d.innerHTML = '<b></b><div class="why"></div><div class="cost"></div><div class="acts"></div>';
     d.querySelector('b').textContent = v.name + ' · ' + title;
     d.querySelector('.why').textContent = over ? '' : clip(v.reason || (v.current && v.current.title) || v.goal || '', 220);
-    if (v.phase === 'plan_review' && v.estimate) d.querySelector('.cost').textContent = t('budget') + ': ' + costText(v.estimate) + (v.budget ? ' · ' + budgetText(v.budget) : '');
-    else if (over) d.querySelector('.cost').textContent = budgetText(v.budget) + '. ' + t('budgetAsk');
+    if (v.phase === 'plan_review' && v.estimate) d.querySelector('.cost').textContent = t('budget') + ': ' + costText(v.estimate) + (v.budget ? ' · ' + budgetText(v.budget, v) : '');
+    else if (over) d.querySelector('.cost').textContent = budgetText(v.budget, v) + '. ' + t('budgetAsk');
     else d.querySelector('.cost').remove();
     const acts = d.querySelector('.acts');
     const btn = (label, fn, pri) => { const b = document.createElement('button'); b.textContent = label; if (pri) b.className = 'pri'; b.onclick = async () => { b.disabled = true; try { await fn(); } catch (e) { toast(String(e.message || e)); b.disabled = false; } }; acts.appendChild(b); };
@@ -1248,7 +1251,7 @@ function spendRows(fin) {
         out += raw('', t('econWhere') + ': ' + kinds.map(([k, x]) => t('sp_' + k) + ' %' + Math.round(100 * x[1] / u.resent)).join(' · '));
       }
     } else out += raw('', t('econNone'));
-    if (v.budget) out += raw('', budgetText(v.budget));
+    if (v.budget) out += raw('', budgetText(v.budget, v));
   }
   if (!out) return raw('', t('econNoCrew'));
   return out + (tip ? '<div class="about">' + esc(t('econTip')) + '</div>' : '');

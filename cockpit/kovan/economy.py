@@ -162,6 +162,23 @@ def trip_stats(trips):
             'spend': spend}
 
 
+def weighted(u):
+    """Tokens weighted by their price ratio (input 1, output 5, cache read 0.1, cache write 1.25): a proxy for the share
+    of the usage window a role took (the office's Finance desk uses the same weights)."""
+    u = u or {}
+    return (u.get('in') or 0) + 5 * (u.get('out') or 0) + 0.1 * (u.get('cache_read') or 0) + 1.25 * (u.get('cache_write') or 0)
+
+
+def kilo(n):
+    """12345 -> '12k', 1234567 -> '1.2M'."""
+    n = n or 0
+    if n >= 1e6:
+        return '%.1fM' % (n / 1e6)
+    if n >= 1e3:
+        return '%dk' % round(n / 1e3)
+    return str(int(n))
+
+
 def top_spend(spend, total=None):
     """The kind that took the largest share of the resent context: (kind, percent) or None."""
     total = total if total is not None else sum(v[1] for v in (spend or {}).values())

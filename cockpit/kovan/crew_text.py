@@ -19,6 +19,36 @@ OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar',
              'when_needed': 'yalnız gerektiğinde', 'routing': 'model yönlendirme'}
 
 
+SPEND_TR = {'searches': 'aramalar', 'printing files': 'dosya yazdırma', 'edits': 'düzenlemeler', 'commands': 'komutlar',
+            'subagents': 'alt ajanlar', 'the web': 'web', 'batched requests': 'toplu istekler', 'other tools': 'diğer araçlar'}
+
+
+def _titled_list(text, rx, fmt):
+    """Translate the role titles in a "Title …, Title …" list; ``fmt`` rebuilds a part from the title and the match."""
+    out = []
+    for part in text.split(', '):
+        x = re.match(rx, part)
+        out.append(fmt(TR_ROLE.get(x.group(1), x.group(1)), x) if x else part)
+    return ', '.join(out)
+
+
+def _closing(m):
+    text = 'Kapanış muhasebesi: %s kilometre taşından %s tamam, %s rol turu' % (m.group(2), m.group(1), m.group(3))
+    if m.group(4):
+        text += ', haftalık limitten %s puan' % m.group(4)
+    text += '. Departmanlara göre: %s.' % _titled_list(m.group(5), r'^(.+?) (\d+)%(.*)$',
+                                                      lambda t, x: '%s %%%s%s' % (t, x.group(2), x.group(3)))
+    if m.group(6):
+        text += ' Payını aşanlar: %s.' % _titled_list(m.group(6), r'^(.+?) \((\d+)%\)$',
+                                                     lambda t, x: '%s (pay %%%s)' % (t, x.group(2)))
+    if m.group(7):
+        text += ' Yeniden gönderilen bağlamın en büyük payı: %s (%%%s).' % (SPEND_TR.get(m.group(7), m.group(7)), m.group(8))
+    if m.group(9):
+        text += ' Codex’te (OpenAI planın): %s.' % _titled_list(m.group(9), r'^(.+?) (\S+) output tokens$',
+                                                               lambda t, x: '%s %s çıktı jetonu' % (t, x.group(2)))
+    return text
+
+
 def _role(m, group=1):
     return TR_ROLE.get(m.group(group), m.group(group))
 
@@ -113,6 +143,15 @@ TR_LINES = [
     (r'^Usage window reset — resuming\.$', 'Kullanım penceresi sıfırlandı — devam ediliyor.'),
     (r'^Budget reached: this goal has used (\d+) points of the weekly limit \(budget (\d+)\)\. Raise the budget, or resume for another (\d+) points\.$',
      r'Bütçe doldu: bu hedef haftalık limitten \1 puan kullandı (bütçe \2). Bütçeyi artır ya da sürdür: \3 puan daha açılır.'),
+    (r'^Department budget reached: the (.+?) has used about ([\d.]+) points of the weekly limit; its share is (\d+)% of the '
+     r'(\d+)-point budget \(([\d.]+) points\)\. Raise its share or the budget, or resume to give it another share\.$',
+     lambda m: 'Departman bütçesi doldu: %s haftalık limitten yaklaşık %s puan kullandı; payı %d puanlık bütçenin %%%s kadarı '
+               '(%s puan). Payını ya da bütçeyi artır, ya da sürdür: bir pay daha açılır.' % (
+                   _role(m), m.group(2), int(m.group(4)), m.group(3), m.group(5))),
+    (r'^Closing accounts: (\d+) of (\d+) milestones done, (\d+) role turns(?:, (\d+) points of the weekly limit)?\. '
+     r'By department: (.+?)\.(?= Over their share| Largest share| On Codex|$)(?: Over their share: (.+?)\.(?= Largest share| On Codex|$))?'
+     r'(?: Largest share of the resent context: (.+?) \((\d+)%\)\.)?(?: On Codex \(your OpenAI plan\): (.+?)\.)?$',
+     lambda m: _closing(m)),
     (r'^Needs your OK: ', 'Onayını bekliyor: '),
     (r'^Pick an idea to build, or ask for more\.$', 'İnşa edilecek bir fikir seç ya da başka fikir iste.'),
     (r'^The Planner proposed `(.+)` as the check command\. It is not on the safe list, so kovan will not run it '
@@ -176,7 +215,7 @@ TR_LINES = [(re.compile(p), r) for p, r in TR_LINES]
 TR_REASONS = [(re.compile(p), r) for p, r in [
     (r'^pick an idea$', 'bir fikir seç'), (r'^approve the plan$', 'planı onayla'),
     (r'^continue to the next milestone$', 'sonraki kilometre taşına geç'), (r'^paused by you$', 'senin tarafından duraklatıldı'),
-    (r'^usage limit$', 'kullanım sınırı'), (r'^budget reached$', 'bütçe doldu'), (r'^stopped by you$', 'senin tarafından durduruldu'),
+    (r'^usage limit$', 'kullanım sınırı'), (r'^budget reached$', 'bütçe doldu'), (r'^department budget reached$', 'departman bütçesi doldu'), (r'^stopped by you$', 'senin tarafından durduruldu'),
     (r'^outside working hours$', 'mesai dışı'), (r'^scheduled start$', 'zamanlı başlangıç'),
     (r'^the advisor is reading the plan$', 'danışman planı okuyor'),
     (r'^the repository has uncommitted changes — commit or stash them, then retry$',

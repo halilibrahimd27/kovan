@@ -206,6 +206,15 @@ and most can be changed later under **Settings → Edit** on the crew page:
   it is for one more budget's worth. A new goal starts from zero. The window is the account's, so another session
   working at the same time counts too, and a turn already running finishes before the pause. The plan approval
   shows the budget next to the plan's estimated cost, and the Finance desk shows what each crew has used of it.
+- **Department budgets.** With a budget, each role can get a **share** of it (*Share %* in the role table, option
+  `shares`, e.g. the Tester 30%). kovan splits the points the goal has used between the departments by their weighted
+  tokens (input 1, output 5, cache read 0.1, cache write 1.25 — the Finance desk's weights), and before a role's next
+  turn, a department that has used its share pauses the crew and asks you: raise its share or the budget, or resume
+  to give it another share. The crew page and the office card show each department's points against its share.
+  Codex roles spend your OpenAI plan and are left out.
+- **Closing accounts.** When a goal is done, Finance closes its books on the board: milestones done, role turns, the
+  weekly-limit points the goal used, each department's part of the spend (with points), who went over its share,
+  where most of the resent context went, and what the Codex roles produced. A new goal counts from zero.
 - **Lean roles** (on by default). Measured on a real crew, the Developer used about 80% of everything. Its context
   grew to 300–500k tokens in a milestone, because every file it read and every thinking block stayed in it, and
   every call re-read all of it. So every role session starts with:
@@ -429,8 +438,8 @@ Two settings keep a crew from spending its best model and every department on ev
 crews; crews created before 0.24 keep running every role on its own model until you switch them on):
 
 - **Only when needed** (`when_needed`). When a milestone changes documentation only (Markdown, reStructuredText,
-  AsciiDoc, LICENSE/CHANGELOG-style files, images), the Tester and the gates (Security auditor, Performance
-  reviewer) sit it out: the boardroom says *Tester sits this one out: the change touches documentation only
+  AsciiDoc, LICENSE/CHANGELOG-style files, images), the Tester, the gates (Security auditor, Performance
+  reviewer) and the build roles but the Documenter (e.g. the DevOps engineer) sit it out: the boardroom says *Tester sits this one out: the change touches documentation only
   (README.md)*, the milestone log records it, the crew page marks it. The Reviewer still reads every change.
   Instructions agents follow (`CLAUDE.md`, `AGENTS.md`, `SKILL.md`), tool folders (`.claude/`, `.github/`…) and
   `.txt` files (`requirements.txt`) are never treated as documentation.

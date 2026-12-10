@@ -851,7 +851,7 @@ const TR={
   'Advanced — models, working hours, start time, commands, branch, advisor':'Gelişmiş — modeller, mesai saatleri, başlama zamanı, komutlar, dal, danışman',
   'Crew settings':'Ekip ayarları','Models and effort apply to the next session a role starts (with fresh sessions: the next milestone).':'Model ve efor, rolün açacağı bir sonraki oturumda geçerli olur (taze oturumlarla: sonraki kilometre taşında).',
   'Save':'Kaydet','Settings saved':'Ayarlar kaydedildi','Could not save the settings':'Ayarlar kaydedilemedi','Edit':'Düzenle',
-  'Role':'Rol','Model':'Model','Effort':'Efor','default':'varsayılan','session default':'oturum varsayılanı','Codex default':'Codex varsayılanı','only when needed':'yalnız gerektiğinde','Skills':'Beceriler','none':'yok','Skill names from the library, separated by commas':'Kütüphanedeki beceri adları, virgülle','Skill library':'Beceri kütüphanesi','a role reads a skill only when its task needs it; add your own with kovan --skill-add':'rol bir beceriyi yalnız görevi gerektirdiğinde okur; kendi becerini kovan --skill-add ile ekle','small':'küçük','large':'büyük','normal':'normal','Milestone size (model routing)':'Taş büyüklüğü (model yönlendirme)','Sat out: documentation only':'Atlandı: yalnız belge','model routing':'model yönlendirme','Low':'Düşük','Medium':'Orta','High':'Yüksek','Extra high':'Çok yüksek','Max':'En yüksek',
+  'Role':'Rol','Model':'Model','Effort':'Efor','default':'varsayılan','session default':'oturum varsayılanı','Codex default':'Codex varsayılanı','only when needed':'yalnız gerektiğinde','Skills':'Beceriler','Share %':'Pay %','With a budget: the part of it this department may use; over it the crew asks you first':'Bütçe varsa: bu departmanın kullanabileceği kısmı; aşınca ekip önce sana sorar','A department reached its share of the budget':'Bir departman bütçedeki payını doldurdu','none':'yok','Skill names from the library, separated by commas':'Kütüphanedeki beceri adları, virgülle','Skill library':'Beceri kütüphanesi','a role reads a skill only when its task needs it; add your own with kovan --skill-add':'rol bir beceriyi yalnız görevi gerektirdiğinde okur; kendi becerini kovan --skill-add ile ekle','small':'küçük','large':'büyük','normal':'normal','Milestone size (model routing)':'Taş büyüklüğü (model yönlendirme)','Sat out: documentation only':'Atlandı: yalnız belge','model routing':'model yönlendirme','Low':'Düşük','Medium':'Orta','High':'Yüksek','Extra high':'Çok yüksek','Max':'En yüksek',
   'Fresh sessions every milestone (smaller context, fewer tokens)':'Her kilometre taşında taze oturum (küçük bağlam, daha az token)',
   'Every role may search and read the web':'Her rol web’de arayıp okuyabilir','Work only during working hours':'Yalnız mesai saatlerinde çalış',
   'Mon':'Pzt','Tue':'Sal','Wed':'Çar','Thu':'Per','Fri':'Cum','Sat':'Cmt','Sun':'Paz',
@@ -1756,9 +1756,9 @@ function shortModel(m){m=String(m||'');if(/^codex:?/.test(m))return 'Codex'+(m.s
 function phasePill(p){const[l,c]=PHASE[p]||[p,'idle'];return '<span class="pill '+c+'"><i></i>'+esc(l)+'</span>';}
 function crewOf(id){return ((S.d&&S.d.crews)||[]).find(c=>c.id===id)||null;}
 const WAIT_PHASES=['choosing','plan_review','milestone_review','blocked'];
-function crewNeedsYou(c){if(c.attention||c.alert||(c.budget&&c.budget.reached))return true;if(c.busy==='advisor'&&(c.phase==='plan_review'||c.phase==='blocked'))return false;   // the advisor decides first
+function crewNeedsYou(c){if(c.attention||c.alert||(c.budget&&(c.budget.reached||c.budget.share_reached)))return true;if(c.busy==='advisor'&&(c.phase==='plan_review'||c.phase==='blocked'))return false;   // the advisor decides first
   return WAIT_PHASES.includes(c.phase);}
-function needKey(c){return crewNeedsYou(c)?JSON.stringify([WAIT_PHASES.includes(c.phase)?c.phase:(c.budget&&c.budget.reached?'budget':null),c.attention||null,(c.alert||{}).id||null]):'';}
+function needKey(c){return crewNeedsYou(c)?JSON.stringify([WAIT_PHASES.includes(c.phase)?c.phase:(c.budget&&(c.budget.reached||c.budget.share_reached)?'budget':null),c.attention||null,(c.alert||{}).id||null]):'';}
 function f1(n){return n.toFixed(1);}
 
 async function loadCrew(id,force){const c=crewOf(id);if(!c)return false;const have=S.crewDetail&&S.crewDetail.id===id?S.crewDetail.d:null;
@@ -2040,7 +2040,11 @@ function costText(e){const tr=LANG==='tr',n=e.milestones,pct=n*e.per_milestone,w
   const basis=tr?' ('+(e.own?'bu ekibin':'ekiplerin')+' biten '+e.basis+' taşına göre)':' (from '+e.basis+' finished milestone'+(e.basis===1?'':'s')+(e.own?' of this crew':'')+')';
   return (tr?n+' taş ':n+' milestone'+(n===1?' ':'s '))+win+wk+basis;}
 // The goal's budget (crew.budget_view): "12 of 20 points of the weekly limit used"
-function budgetText(b){return LANG==='tr'?'haftalık limitten '+Math.round(b.spent)+' / '+b.limit+' puan kullanıldı'+(b.reached?' — bütçe doldu':''):Math.round(b.spent)+' of '+b.limit+' points of the weekly limit used'+(b.reached?' — budget reached':'');}
+function budgetText(b){const tr=LANG==='tr',sh=Object.entries(b.shares||{});
+  let t=tr?'haftalık limitten '+Math.round(b.spent)+' / '+b.limit+' puan kullanıldı'+(b.reached?' — bütçe doldu':''):Math.round(b.spent)+' of '+b.limit+' points of the weekly limit used'+(b.reached?' — budget reached':'');
+  if(sh.length)t+=(tr?' · paylar: ':' · shares: ')+sh.map(([k,v])=>roleName(k)+' '+f1(v.used)+'/'+f1(b.limit*v.share/100)).join(', ');
+  if(b.share_reached)t+=tr?' — '+roleName(b.share_reached)+' payını doldurdu':' — the '+roleName(b.share_reached)+' reached its share';
+  return t;}
 function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows=[];
   const roles=Object.keys(Object.assign({},m,ef));if(roles.length)rows.push(['Models',roles.map(k=>esc(roleName(k))+': <code>'+esc([m[k]?shortModel(m[k]):tt('default'),ef[k]].filter(Boolean).join(' · '))+'</code>').join('<br>'),1]);
   const skr=Object.entries(o.skills||{}).filter(([,v])=>v&&v.length);if(skr.length)rows.push(['Skills',skr.map(([k,v])=>esc(roleName(k))+': <code>'+esc(v.join(', '))+'</code>').join('<br>'),1]);
@@ -2160,6 +2164,7 @@ function inboxItems(){const out=[];
     if(c.attention){const a=c.attention;add(roleName(a.role)+' needs your OK',a.summary||a.tool||'','you',a.sid?'<button class="btn small primary" data-open="'+a.sid+'">'+esc(tt('Open the '+roleName(a.role)+' session'))+'</button>':open,0);}
     if(c.alert)add('Commits are not reaching the server',c.alert.body||'','you',open,1);
     if(c.budget&&c.budget.reached)add('The goal reached its budget',budgetText(c.budget),'you',open,0);
+    else if(c.budget&&c.budget.share_reached)add('A department reached its share of the budget',budgetText(c.budget),'you',open,0);
     if(c.phase==='done')add('Finished — give it the next goal',c.goal?plain(c.goal):'',o.auto_next&&advDecides?'advisor':'you',open,3);});
   return out.sort((a,b)=>a.rank-b.rank||(b.c.updated_at||0)-(a.c.updated_at||0));}
 const WHO_T={you:'You decide',advisor:'The advisor decides',advisor_first:'The advisor reads first, then you'};
@@ -2183,10 +2188,11 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
     '<div class="toggles"><label class="opt"><input type="checkbox" name="milestone_approval"'+(o.milestone_approval?' checked':'')+'> Pause after every milestone</label></div>';
   const cliSel=(k,cx)=>'<select name="p_'+esc(k)+'" data-cli aria-label="CLI"><option value="claude">Claude Code</option><option value="codex"'+(cx?' selected':'')+'>Codex</option></select>';
   const sk=o.skills||{},skv=k=>(create?(SKILL_DEFAULTS[k]||[]):(sk[k]||[])).join(', ');
-  out+='<table><thead><tr><th>Role</th><th>CLI</th><th>Model</th><th>Effort</th><th>Skills</th></tr></thead><tbody>'+roles.map(([k,l])=>{const v=String(m[k]||''),cx=/^codex:/.test(v);
+  out+='<table><thead><tr><th>Role</th><th>CLI</th><th>Model</th><th>Effort</th><th>Skills</th><th title="'+esc(tt('With a budget: the part of it this department may use; over it the crew asks you first'))+'">'+esc(tt('Share %'))+'</th></tr></thead><tbody>'+roles.map(([k,l])=>{const v=String(m[k]||''),cx=/^codex:/.test(v);
     const extra=create&&CREATE_EXTRA[k];
     return '<tr'+(extra?' data-team-row="p:'+esc(k)+'"'+(CD.checked.has('p:'+k)?'':' hidden'):'')+'><td>'+esc(l)+'</td><td>'+cliSel(k,cx)+'</td><td><input name="m_'+esc(k)+'" list="'+(cx?'codex-model-list':'model-list')+'" value="'+esc(v.replace(/^(codex|claude):/,''))+'" placeholder="'+esc(tt(cx?'Codex default':'session default'))+'" autocomplete="off" spellcheck="false"></td><td>'+eff('e_'+k,ef[k]||'')+'</td>'+
-      '<td><input name="k_'+esc(k)+'" value="'+esc(skv(k))+'" placeholder="'+esc(tt('none'))+'" autocomplete="off" spellcheck="false" title="'+esc(tt('Skill names from the library, separated by commas'))+'"></td></tr>';}).join('')+
+      '<td><input name="k_'+esc(k)+'" value="'+esc(skv(k))+'" placeholder="'+esc(tt('none'))+'" autocomplete="off" spellcheck="false" title="'+esc(tt('Skill names from the library, separated by commas'))+'"></td>'+
+      '<td><input name="s_'+esc(k)+'" type="number" min="0" max="100" value="'+esc(String((o.shares||{})[k]||''))+'" placeholder="—" style="width:4.5em" aria-label="'+esc(tt('Share %'))+'"></td></tr>';}).join('')+
     '</tbody></table><p class="muted cli-note" data-cli-note>'+esc(cliNote())+'</p><p class="muted cli-note" data-skill-note>'+skillNote()+'</p>';
   out+='<div class="toggles"><label class="opt"><input type="checkbox" name="fresh"'+(o.fresh!==false?' checked':'')+'> Fresh sessions every milestone (smaller context, fewer tokens)</label><label class="opt"><input type="checkbox" name="web"'+(o.web?' checked':'')+'> Every role may search and read the web</label>'+
     '<label class="opt"><input type="checkbox" name="replan_always"'+(o.replan==='always'?' checked':'')+'> The Planner reviews every milestone (otherwise only one that needed another attempt)</label></div>';
@@ -2225,6 +2231,7 @@ function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts=
   f.querySelectorAll('[name^="m_"]').forEach(i=>{const k=i.name.slice(2),p=E('p_'+k),v=i.value.trim();if(p&&p.value==='codex')models[k]='codex:'+v;else if(v)models[k]=v;});
   f.querySelectorAll('[name^="e_"]').forEach(i=>{if(i.value)efforts[i.name.slice(2)]=i.value;});
   const skills={};f.querySelectorAll('[name^="k_"]').forEach(i=>{skills[i.name.slice(2)]=i.value.split(',').map(x=>x.trim()).filter(Boolean);});out.skills=skills;
+  const shares={};f.querySelectorAll('[name^="s_"]').forEach(i=>{if(+i.value>0)shares[i.name.slice(2)]=Math.min(100,Math.round(+i.value));});out.shares=shares;
   Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,batch_nudge:E('batch_nudge').checked,handoff:E('handoff').checked,lean_tools:E('lean_tools').checked,when_needed:E('when_needed').checked,routing:E('routing').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,budget:+E('budget').value||0,
     hours:E('h_on').checked?{days:[...f.querySelectorAll('[name=h_day]:checked')].map(x=>+x.value),start:E('h_start').value,end:E('h_end').value}:null,
     allow:E('allow').value,deny:E('deny').value,push_command:E('push_command').value.trim(),request_command:E('request_command').value.trim(),commit_trailer:E('commit_trailer').value.trim(),idle_command:E('idle_command').value.trim(),

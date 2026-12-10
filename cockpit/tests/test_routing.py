@@ -114,11 +114,11 @@ class RoutingTests(CrewTestCase):
 
 
 class WhenNeededTests(CrewTestCase):
-    def crew(self, **opts):
+    def crew(self, team=None, **opts):
         options = {'check': '%s -c "import sys; sys.exit(0)"' % PY, 'plan_approval': False, 'replan': 'auto',
                    'scout': False, 'tester': True}
         options.update(opts)
-        c = self.crews.create('Docs crew', 'Write docs.', '', 'goal', self.work, options, team=['security'])
+        c = self.crews.create('Docs crew', 'Write docs.', '', 'goal', self.work, options, team=team or ['security'])
         self.drive(c, self.waiting_on(c, 'planner'))
         self.role(c, 'planner').reply(fenced(self.plan(1)))
         return c
@@ -164,6 +164,13 @@ class WhenNeededTests(CrewTestCase):
                 self.drive(c, self.waiting_on(c, 'tester'))
                 self.assertFalse(c['plan']['milestones'][0].get('sat_out'))
                 self.crews.act(c['id'], 'stop')
+
+    def test_build_roles_sit_out_too_but_the_documenter_works(self):
+        c = self.crew(team=['devops', 'docs'], tester=False)
+        self.develop(c, ['README.md'])
+        self.drive(c, self.waiting_on(c, 'docs'))
+        self.assertEqual(c['plan']['milestones'][0]['sat_out'], ['devops'])
+        self.assertNotIn('devops', c['roles'])
 
     def test_crews_from_before_run_every_role(self):
         c = self.crew()

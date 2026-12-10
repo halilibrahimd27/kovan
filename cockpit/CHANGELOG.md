@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.27.0 — 2026-12-10
+
+**Department budgets and closing accounts**
+- **Department shares** (new crew option `shares`, role → percent; works with a goal budget): kovan splits the
+  weekly-limit points the goal has used between the departments by their weighted tokens. Before a role's next turn,
+  a department over its share pauses the crew (*department budget reached*) and asks you — raise its share or the
+  budget, or resume to give it another share. The crew page (*Share %* column, budget line), the control room's inbox
+  and the office's boss's desk show each department's points against its share. Codex roles are left out.
+- **Closing accounts**: when a goal is done, Finance writes one line on the board — milestones, role turns, the points
+  of the weekly limit, each department's part (≈ points), who went over its share, the largest share of the resent
+  context, what Codex roles produced. Kept in the crew as `accounts`. A new goal counts the departments from zero.
+- Build roles but the Documenter (e.g. the DevOps engineer) now sit out a documentation-only milestone too, with
+  *Only when needed*. Verified on a real product crew: backend → frontend → README, the Tester and the DevOps engineer
+  sat out the README milestone, the Tester read its `test-design` skill.
+- Crews created before keep their prompts; without a budget and shares nothing pauses.
+
 ## 0.26.0 — 2026-12-10
 
 **New departments**
