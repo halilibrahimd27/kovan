@@ -1724,7 +1724,7 @@ class Crews:
                 self.next_goal(crew, feedback, branch, name)
             elif action == 'stop' and phase not in FINISHED:
                 self.interrupt_active(crew)
-                crew.update(phase='stopped', reason='stopped by you', wait=None)
+                crew.update(phase='stopped', reason='stopped by you', wait=None, resume_at=None, pause_kind=None)
                 self.say(crew, 'you', 'Stop the crew.', kind='decision')
                 self.run_idle(crew)
             elif action == 'delete':
@@ -1890,6 +1890,8 @@ class Crews:
 
     def ask(self, crew, role, step, task, to=None):
         """Send a task to a role. Returns False when the role is busy (try again on the next tick)."""
+        if crew['phase'] not in WORKING:
+            return False            # paused or stopped while a background step prepared the task: it comes on resume
         if self.off_hours(crew) or self.quota_exceeded(crew):
             return False
         s = self.role_session(crew, role)
@@ -2140,8 +2142,23 @@ class Crews:
 
     def block(self, crew, reason):
         with self.lock:
-            crew.update(phase='blocked', reason=reason)
+            self.move(crew, 'blocked', reason=reason)
             self.say(crew, 'kovan', 'Blocked: ' + reason + ' — retry, skip or stop when you are ready.', kind='blocked')
+
+    def move(self, crew, phase, **fields):
+        """A phase change a background step (check, diff, scans, commit, CI, request) may make when it ends. You may
+        have stopped or paused the crew while it ran: a stopped crew stays stopped; a paused one stays paused and
+        resumes into the new phase — unless the step blocked it or finished the goal, which needs you anyway."""
+        held = crew['phase']
+        if held == 'stopped' or (held == 'paused' and phase not in ('blocked', 'done')):
+            fields.pop('reason', None)
+            crew.update(fields)
+            if held == 'paused':
+                crew['paused_from'] = phase
+            return
+        if held == 'paused':
+            crew.update(paused_from=None, pause_kind=None, resume_at=None)
+        crew.update(fields, phase=phase)
 
     def step(self, crew):
         self.shift_report(crew)
@@ -2829,7 +2846,7 @@ class Crews:
         crew['feedback'] = feedback
         if m['attempts'] >= crew['options']['max_attempts']:
             m['status'] = 'failed'
-            crew.update(phase='blocked', reason='“%s” failed %d times' % (m['title'], m['attempts']), step='develop')
+            self.move(crew, 'blocked', reason='“%s” failed %d times' % (m['title'], m['attempts']), step='develop')
             self.say(crew, 'kovan', 'Escalating: “%s” did not pass after %d attempts. Retry (optionally with a hint), '
                      'skip it, or stop.' % (m['title'], m['attempts']), kind='blocked', milestone=m['id'])
             self.advisor_unblocks(crew, m, 'The milestone did not pass after %d attempts. The last feedback:\n%s' % (
@@ -2949,7 +2966,7 @@ class Crews:
         """Someone edited files after the Reviewer read the diff: unreviewed work must not reach a commit."""
         m['rechecks'] = m.get('rechecks', 0) + 1
         if m['rechecks'] > 2:
-            crew.update(phase='blocked', reason='files keep changing after the review', step='check')
+            self.move(crew, 'blocked', reason='files keep changing after the review', step='check')
             self.say(crew, 'kovan', 'Blocked: files keep changing after the review — retry, skip or stop when you are ready.',
                      kind='blocked', milestone=m['id'])
             return
@@ -3105,8 +3122,9 @@ class Crews:
             # re-reads its whole, ever-growing session — often the most expensive turn of a milestone.)
             self.say(crew, 'kovan', 'Clean milestone — on to the next one without a replan.', save=False)
             return self.advance_milestone(crew)
-        crew['step'] = 'replan' if more else None
-        if not more:
+        # After the last milestone a note waiting for the Planner still gets its turn (it may add a milestone).
+        crew['step'] = 'replan' if more or self.planner_note_waits(crew, m) else None
+        if not crew['step']:
             crew['current'] = len(crew['plan']['milestones'])
         self.save(crew)
 
@@ -3114,10 +3132,13 @@ class Crews:
         """Did the milestone pass at the first attempt, so the plan needs no second look?"""
         if crew['options'].get('replan', 'auto') != 'auto' or TEMPLATES.get(crew.get('template') or '', {}).get('replan'):
             return False
-        if any(not n['delivered'] and n.get('role') == 'planner' and n.get('milestone') in (None, m['id'])
-               for n in crew.get('notes') or []):
+        if self.planner_note_waits(crew, m):
             return False        # a note for the Planner reaches it only in a Planner turn: give it one
         return m.get('attempts', 0) == 0 and not m.get('rechecks') and (m.get('ci') or {}).get('state') in (None, 'green')
+
+    def planner_note_waits(self, crew, m):
+        return any(not n['delivered'] and n.get('role') == 'planner' and n.get('milestone') in (None, m['id'])
+                   for n in crew.get('notes') or [])
 
     def retire_roles(self, crew, m):
         """New milestone, new sessions: the working roles start the next milestone with an empty context — the code,
@@ -3156,7 +3177,7 @@ class Crews:
         with self.lock:
             if not ok:
                 if crew['options'].get('ci'):
-                    crew.update(phase='blocked', reason='push failed: %s' % err)
+                    self.move(crew, 'blocked', reason='push failed: %s' % err)
                     self.say(crew, 'kovan', 'Blocked: push failed: %s — retry, skip or stop when you are ready.' % err,
                              kind='blocked', milestone=m['id'])
                     return
@@ -3241,7 +3262,7 @@ class Crews:
                          kind='check', to='developer', milestone=m['id'], save=False)
                 return self.fail_attempt(crew, m, 'kovan', 'The CI failed on commit %s (%s). Fix it; your fix becomes a '
                                          'new commit on the same branch.\n%s' % (sha[:8], st.summary, st.details[-4000:]))
-            crew.update(phase='blocked', reason='CI: ' + st.summary)
+            self.move(crew, 'blocked', reason='CI: ' + st.summary)
             self.say(crew, 'kovan', 'Blocked: CI: %s — retry, skip or stop when you are ready.' % st.summary, kind='blocked',
                      milestone=m['id'])
 
@@ -3273,7 +3294,7 @@ class Crews:
                 else:
                     self.say(crew, 'kovan', 'Could not open the %s request: push failed: %s' % (kind, err), kind='status',
                              save=False)
-                crew.update(phase='done', reason=None, step=None)
+                self.move(crew, 'done', reason=None, step=None)
                 self.say(crew, 'kovan', 'All milestones are done.', kind='done')
                 self.run_idle(crew)
             return
@@ -3295,7 +3316,7 @@ class Crews:
                 self.say(crew, 'kovan', 'Opened a %s request: %s' % (kind, url), kind='milestone', save=False)
             else:
                 self.say(crew, 'kovan', 'Could not open the %s request: %s' % (kind, msg or err), kind='status', save=False)
-            crew.update(phase='done', reason=None, step=None)
+            self.move(crew, 'done', reason=None, step=None)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
 
@@ -3326,18 +3347,19 @@ class Crews:
         crew['current'] = self.next_pending(crew)
         crew['step'] = 'develop'
         crew['feedback'] = None
+        # After a clean milestone this runs at the end of the commit step, in the background: see move.
         if crew['current'] >= len(crew['plan']['milestones']) and crew['options'].get('pr') and crew.get('git'):
-            crew.update(phase='building', step=None)          # build_step opens the pull request, then finishes
+            self.move(crew, 'building', step=None)            # build_step opens the pull request, then finishes
             self.save(crew)
         elif crew['current'] >= len(crew['plan']['milestones']):
-            crew.update(phase='done', reason=None, step=None)
+            self.move(crew, 'done', reason=None, step=None)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
         elif crew['options']['milestone_approval']:
-            crew.update(phase='milestone_review', reason='continue to the next milestone')
+            self.move(crew, 'milestone_review', reason='continue to the next milestone')
             self.say(crew, 'kovan', 'Milestone finished — waiting for you before the next one.', kind='waiting')
         else:
-            crew['phase'] = 'building'
+            self.move(crew, 'building')
             self.save(crew)
 
 
@@ -3353,3 +3375,135 @@ class Runner(threading.Thread):
                 self.crews.tick()
             except Exception as e:  # noqa: BLE001
                 server.log('crew runner error: %r' % e)
+
+
+# ============================================================================ state rules
+# The phases a crew moves through, derived from the code paths above, and what checks them. Tests run
+# check_invariants() after every tick of long simulated runs (tests/test_crew_sim.py); a broken rule is a bug.
+#
+#   phase             what moves it on                                      may go to
+#   ----------------  ----------------------------------------------------  ------------------------------------------
+#   ideating          the Ideator's reply (on_ideas)                        choosing
+#   choosing          you: pick an idea, or ask for more                    planning, ideating
+#   planning          the Planner's reply (on_plan)                         plan_review, building
+#   plan_review       you or the advisor: approve, revise                   building, planning
+#   building          the step loop below; you: skip                        milestone_review, done, blocked
+#   milestone_review  you: continue, skip (milestone_approval)              building, done
+#   blocked           you or the advisor: retry, skip                       building, planning, ideating,
+#                                                                           milestone_review, done
+#   paused            resume_at (hours, quota, scheduled) or you: resume    the phase it was paused from (paused_from);
+#                                                                           blocked, done (a background step)
+#   done              you or the advisor: the next goal                     planning
+#   stopped           nothing (delete only)                                 —
+#
+# Every phase but paused, done and stopped may also go to paused (you; the working phases also at the end of the
+# working hours and at the usage limit) and to stopped (you). An error blocks a crew in any phase but stopped. A step
+# that runs in the background (check, diff, scans, commit, CI, request, advisor) may finish after you paused or
+# stopped the crew: a stopped crew stays stopped and a paused one stays paused (see Crews.move).
+#
+# Steps while building, in pipeline order (pipeline() and next_step()): develop → test (with a Tester) → extra:<role>
+# (build-stage team roles) → check → review → gate:<role> (gate-stage team roles) → commit → ci (with the CI gate) →
+# replan (the Planner; skipped after a clean milestone with replan "auto") → develop of the next milestone. A role
+# that rejects the work sends it back to develop (fail_attempt); max_attempts rejections block the milestone. After
+# the last milestone the step is None: the request is opened (pr) and the crew is done.
+PHASES = WORKING + WAITING_ON_YOU + ('paused',) + FINISHED
+PHASE_MOVES = {
+    'ideating': {'choosing'}, 'choosing': {'planning', 'ideating'}, 'planning': {'plan_review', 'building'},
+    'plan_review': {'building', 'planning'}, 'building': {'milestone_review', 'done', 'blocked'},
+    'milestone_review': {'building', 'done'}, 'blocked': {'building', 'planning', 'ideating', 'milestone_review', 'done'},
+    'paused': set(), 'done': {'planning'}, 'stopped': set()}
+for _phase, _moves in PHASE_MOVES.items():
+    if _phase not in ('paused', 'done', 'stopped'):
+        _moves |= {'paused', 'stopped'}
+    if _phase != 'stopped':
+        _moves.add('blocked')
+del _phase, _moves
+STEPS = ('develop', 'test', 'check', 'review', 'commit', 'ci', 'replan')
+WAIT_STEPS = ('ideas', 'plan', 'develop', 'test', 'extra', 'gate', 'review', 'replan')
+PAUSE_KINDS = (None, 'hours', 'quota', 'scheduled')
+MILESTONE_STATES = ('pending', 'active', 'done', 'skipped', 'failed')
+
+
+def invariant_state(crew):
+    """What check_invariants compares between two moments: the phase, the delivered notes, the finished milestones."""
+    plan = (crew.get('plan') or {}).get('milestones') or []
+    return {'phase': crew.get('phase'), 'paused_from': crew.get('paused_from'),
+            'delivered': {(n.get('ts'), n.get('text')) for n in crew.get('notes') or [] if n.get('delivered')},
+            'done': {m['id'] for m in plan if m.get('status') == 'done'}}
+
+
+def check_invariants(crew, before=None):
+    """The rules a crew's state must keep (see the table above). Returns the broken ones as sentences, [] when all
+    hold. With ``before`` (invariant_state() of an earlier moment) the move between the two is checked too."""
+    out = []
+    phase = crew.get('phase')
+    if phase not in PHASES:
+        return ['unknown phase %r' % phase]
+    if phase == 'paused':
+        kind = crew.get('pause_kind')
+        if kind not in PAUSE_KINDS:
+            out.append('unknown pause kind %r' % kind)
+        if crew.get('paused_from') not in PHASES or crew.get('paused_from') in ('paused', 'stopped'):
+            out.append('paused from %r' % crew.get('paused_from'))
+        if kind and not crew.get('resume_at'):
+            out.append('a %s pause without resume_at' % kind)
+        if not kind and crew.get('resume_at'):
+            out.append('paused by you, yet resume_at is set')
+    elif crew.get('pause_kind') or crew.get('resume_at'):
+        out.append('%s with a pause left over (%s, resume_at %s)' % (phase, crew.get('pause_kind'), crew.get('resume_at')))
+    wait = crew.get('wait')
+    if wait:
+        held = phase == 'paused' and crew.get('paused_from') in WORKING
+        if phase not in WORKING + ('blocked',) and not held:
+            out.append('waiting for a role while %s' % phase)
+        if wait.get('role') not in crew_roles(crew):
+            out.append('waiting for an unknown role %r' % wait.get('role'))
+        if wait.get('step') not in WAIT_STEPS:
+            out.append('waiting for an unknown step %r' % wait.get('step'))
+    plan = (crew.get('plan') or {}).get('milestones') or []
+    i = crew.get('current', 0)
+    if not isinstance(i, int) or not 0 <= i <= max(len(plan), 0):
+        out.append('current %r outside the plan (%d milestones)' % (i, len(plan)))
+        i = 0
+    step = crew.get('step')
+    if step is not None and step not in STEPS and not str(step).startswith(('extra:', 'gate:')):
+        out.append('unknown step %r' % step)
+    if plan and i >= len(plan) and step not in (None, 'develop', 'commit', 'ci'):
+        out.append('step %r after the last milestone' % step)
+    states = [m.get('status') for m in plan]
+    if any(s not in MILESTONE_STATES for s in states):
+        out.append('unknown milestone status in %r' % states)
+    if states.count('active') > 1:
+        out.append('%d active milestones' % states.count('active'))
+    if any(s not in ('done', 'skipped') for s in states[:i]):
+        out.append('unfinished milestone before the current one: %r' % states[:i + 1])
+    if any(m.get('status') == 'done' and not m.get('done_at') for m in plan):
+        out.append('a done milestone without done_at')
+    if phase == 'done' and (wait or any(s not in ('done', 'skipped') for s in states)):
+        out.append('done with work left')
+    if phase == 'stopped' and wait:
+        out.append('stopped, yet waiting for a role')
+    g = crew.get('git') or {}
+    if not isinstance(g.get('unpushed', 0), int) or g.get('unpushed', 0) < 0:
+        out.append('unpushed is %r' % g.get('unpushed'))
+    if len(crew.get('board') or []) > BOARD_LIMIT:
+        out.append('the board holds %d entries' % len(crew['board']))
+    if any(not isinstance(n.get('delivered'), bool) for n in crew.get('notes') or []):
+        out.append('a note without a delivered flag')
+    if before:
+        was = before['phase']
+        if was != phase:
+            if was == 'paused':
+                ok = phase in (before.get('paused_from'), 'stopped', 'blocked', 'done')
+            else:
+                ok = phase in PHASE_MOVES[was] and (phase != 'paused' or crew.get('paused_from') == was)
+            if not ok:
+                out.append('moved from %s to %s' % (was, phase))
+        present = {(n.get('ts'), n.get('text')): n for n in crew.get('notes') or []}
+        lost = [k for k in before['delivered'] if k in present and not present[k].get('delivered')]
+        if lost:
+            out.append('%d delivered note(s) became undelivered' % len(lost))
+        undone = before['done'] - {m['id'] for m in plan if m.get('status') == 'done'} - (before['done'] - {m['id'] for m in plan})
+        if undone:
+            out.append('finished milestone(s) %s are no longer done' % sorted(undone))
+    return out
