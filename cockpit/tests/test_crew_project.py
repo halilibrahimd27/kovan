@@ -1158,8 +1158,8 @@ class NightShiftTests(CrewTestCase):
     def test_a_limit_that_resets_after_the_working_hours_waits_for_the_next_start(self):
         now = time.time()
         lt = time.localtime(now)
-        if lt.tm_hour * 60 + lt.tm_min > 22 * 60:
-            self.skipTest('too close to midnight for this scenario')
+        if lt.tm_hour * 60 + lt.tm_min + 3 * 60 >= 24 * 60:
+            self.skipTest('the reset would fall after midnight, inside the next day\'s hours')
         hours = {'days': list(range(7)), 'start': '00:00', 'end': '%02d:%02d' % divmod(lt.tm_hour * 60 + lt.tm_min + 30, 60)}
         c = self.new(hours=hours)
         server.MANAGER.limit = {'five_hour': {'percent': 100, 'resets_at': now + 3 * 3600}, 'seven_day': {'percent': 20}}

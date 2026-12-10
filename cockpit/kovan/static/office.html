@@ -58,6 +58,14 @@ button:disabled{opacity:.4;cursor:default}
 .dlg textarea{min-height:90px;resize:vertical}
 .dlg .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
 .dlg .err{color:#b3261e;font-size:12px;min-height:16px}
+.dlg.wide{width:min(780px,94vw);max-height:86vh}
+.zone.link{pointer-events:auto;cursor:pointer}.zone.link:hover{color:var(--ink);background:#fffdf9}
+.arc-top{display:flex;gap:8px;align-items:center}.arc-top select{flex:0 0 38%}.arc-top input{flex:1}
+.arc-tabs{display:flex;gap:6px;flex-wrap:wrap}.arc-tabs button{font-size:12px;padding:5px 10px}.arc-tabs button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.arc-list{overflow:auto;max-height:56vh;display:flex;flex-direction:column;gap:6px;padding-right:4px}
+.arc-it{border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:12.5px;line-height:1.45;background:#fff}
+.arc-it .h{display:flex;gap:8px;color:var(--mut);font-size:11px;margin-bottom:2px}.arc-it .h b{color:var(--ink)}
+.arc-it pre{white-space:pre-wrap;font:inherit;margin:0}
 .toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:8px 14px;font-size:13px;z-index:30;display:none}
 .tag{width:0;height:0;position:relative}
 .nm{position:absolute;left:50%;bottom:0;transform:translateX(-50%);white-space:nowrap;background:#fffdf9f0;border:1px solid var(--line);border-radius:999px;padding:1px 8px 1px 6px;font-size:11px;font-weight:600;color:var(--ink);box-shadow:0 1px 3px #0000001a;pointer-events:auto;cursor:pointer;display:flex;align-items:center;gap:5px}
@@ -93,6 +101,7 @@ body.night .team.vacant b{background:#2b2a33b0;color:#9d97a8;border-color:#5d5a6
 <div class="bar" id="bar">
   <button class="pri" id="give" data-t="give">İş ver</button>
   <button id="tour" data-t="tour">Tanıtım</button>
+  <button id="archive" data-t="archive">Arşiv</button>
   <button id="tourBreak" data-t="break" style="display:none">☕ Limit doldu</button>
   <button id="settings" title="⚙">⚙</button>
 </div>
@@ -158,7 +167,12 @@ const TX = {
   gNote: ['Ayrıntılı ayarlar (model, mesai, CI) Kontrol odasında.', 'Detailed options (models, hours, CI) are in the Control room.'],
   sugLead: ['%s önerir', '%s proposes'], sugWhy: ['hedefte “%s” geçiyor', 'the goal says “%s”'], sugPlan: ['Tipik plan', 'A typical plan'],
   sugNoCost: ['Bütçe tahmini için henüz biten kilometre taşı yok.', 'No finished milestones yet to price the work.'],
-  budget: ['Tahmini bütçe', 'Estimated cost'], dBudget: ['Bütçe doldu', 'The budget is used up'],
+  budget: ['Tahmini bütçe', 'Estimated cost'], archive: ['Arşiv', 'Archive'], arcTitle: ['Arşiv: şirketin hafızası', 'Archive: what the company knows'],
+  arcEmpty: ['Henüz ekip yok; ilk işi verdiğinde arşiv dolmaya başlar.', 'No crews yet; the archive fills from the first job.'],
+  arcSearch: ['Ara…', 'Search…'], arcGoals: ['Hedefler', 'Goals'], arcMs: ['Kilometre taşları', 'Milestones'], arcDec: ['Kararlar', 'Decisions'],
+  arcRep: ['Raporlar', 'Reports'], k_goal: ['hedef', 'goal'], k_plan: ['plan', 'plan'], k_decision: ['karar', 'decision'], k_replan: ['yeniden plan', 'replan'],
+  k_advice: ['danışman', 'advice'], k_verdict: ['inceleme', 'review'], k_milestone: ['kilometre taşı', 'milestone'], k_blocked: ['takıldı', 'blocked'],
+  k_note: ['not', 'note'], k_done: ['bitti', 'done'], k_report: ['vardiya raporu', 'shift report'], arcNow: ['şimdiki hedef', 'current goal'], arcNone: ['Burada kayıt yok.', 'Nothing here.'], close: ['Kapat', 'Close'], dBudget: ['Bütçe doldu', 'The budget is used up'],
   budgetAsk: ['Bütçeyi artır (Kontrol odası) ya da bir bütçe daha aç.', 'Raise the budget (Control room) or open one more.'],
   budgetMore: ['Bir bütçe daha', 'One more budget'], budgetSay: ['bütçe doldu, devam edelim mi?', 'the budget is used up — shall we go on?'],
   budgetWait: ['Bütçe kararı bekleniyor', 'Waiting for a budget decision'], gBudget: ['Bütçe (haftalık limit puanı, boş = sınırsız)', 'Budget (weekly-limit points, empty = none)'],
@@ -629,7 +643,7 @@ function buildOffice(slots) {
   L.orb.position.set(1.6, 1.25, 2.0); world.add(L.orb); add(CYL(0.2, 0.25, 1.0, 10), 0xd8d3cc, 1.6, 0.5, 2.0);
   add(B(0.7, 0.45, 0.7), 0x8a5a44, 2.2, 0.22, 5.4);
   L.archive = spot(1.3, 3.5, 0.2, 3.5, [V(1.3, 0)]);
-  zone(t('zArchive'), 1.4, 6.1);
+  const az = zone(t('zArchive'), 1.4, 6.1).element; az.classList.add('link'); az.title = t('arcTitle'); az.onclick = () => archiveDlg();
   // ---- team pods
   for (let k = 0; k < pcols; k++) for (const row of ['A', 'B']) {
     const px = xPod + 7 * k + 3.8, pz = row === 'A' ? -3.3 : 3.3, cs = row === 'A' ? 1 : -1, ax = px - 3.2, idx = L.pods.length;
@@ -1273,8 +1287,50 @@ $('#cMsg').addEventListener('keydown', async e => {
   try { await api('/api/crew/note', { id: p.team.view.id, text: msg, role: p.role }); e.target.value = ''; toast(t('noteSent')); bubble(p, '📝 ' + clip(msg, 60), 3000); }
   catch (err) { toast(String(err.message || err)); }
 });
-function openDlg(html) { $('#dlg').innerHTML = html; $('#veil').style.display = 'flex'; }
+function openDlg(html, wide) { $('#dlg').innerHTML = html; $('#dlg').classList.toggle('wide', !!wide); $('#veil').style.display = 'flex'; }
 function closeDlg() { $('#veil').style.display = 'none'; }
+
+/* ================= the archive: what the company knows ================= */
+// Goals, milestones (with commits), decisions and shift reports of every crew, from the boardroom kovan already keeps.
+const ARC_DECISIONS = ['goal', 'plan', 'decision', 'replan', 'advice', 'verdict', 'milestone', 'blocked', 'note', 'done'];
+function archiveDlg(id, tab = 'goals') {
+  const vs = views().filter(v => !v.tour);
+  if (!vs.length) {
+    openDlg('<h2>' + esc(t('arcTitle')) + '</h2><div class="mut">' + esc(t('arcEmpty')) + '</div><div class="acts"><button id="aNo">' + esc(t('close')) + '</button></div>');
+    $('#aNo').onclick = closeDlg; return;
+  }
+  const v = vs.find(x => x.id === id) || vs[0];
+  const tabs = [['goals', t('arcGoals')], ['ms', t('arcMs')], ['dec', t('arcDec')], ['rep', t('arcRep')]];
+  openDlg('<h2>' + esc(t('arcTitle')) + '</h2><div class="arc-top"><select id="aCrew">' + vs.map(x => '<option value="' + esc(x.id) + '"' + (x === v ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') +
+    '</select><input id="aQ" placeholder="' + esc(t('arcSearch')) + '"></div><div class="arc-tabs">' + tabs.map(([k, l]) => '<button data-k="' + k + '"' + (k === tab ? ' class="on"' : '') + '>' + esc(l) + '</button>').join('') +
+    '</div><div class="arc-list" id="aList"></div><div class="acts"><a href="/" style="font-size:12px;align-self:center;color:#5d5a68;margin-right:auto">' + esc(t('details')) + '</a><button id="aNo">' + esc(t('close')) + '</button></div>', true);
+  $('#aNo').onclick = closeDlg;
+  $('#aCrew').onchange = () => archiveDlg($('#aCrew').value, tab);
+  for (const b of $('#dlg').querySelectorAll('.arc-tabs button')) b.onclick = () => archiveDlg(v.id, b.dataset.k);
+  const draw = () => { $('#aList').innerHTML = archiveItems(v, tab, $('#aQ').value.trim().toLocaleLowerCase(LANG)) || '<div class="mut">' + esc(t('arcNone')) + '</div>'; };
+  $('#aQ').oninput = draw; draw();
+}
+function archiveItems(v, tab, q) {
+  const when = ms => ms ? new Date(ms).toLocaleString(LANG === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const team = TEAMS.get(v.id), who = sp => team ? speaker(team, sp).nameEl.textContent : sp;
+  const item = (head, body, pre) => (!q || (head + ' ' + body).toLocaleLowerCase(LANG).includes(q)) ?
+    '<div class="arc-it"><div class="h">' + head + '</div>' + (pre ? '<pre>' + esc(body) + '</pre>' : esc(body)) + '</div>' : '';
+  if (tab === 'goals') {
+    let out = item('<b>' + esc(t('arcNow')) + '</b><span>' + esc(phaseLabel(v)) + '</span>', clip(v.goal || v.name, 600));
+    for (const e of [...(v.earlier || [])].reverse()) out += item('<b>' + esc(when(e.ended_at)) + '</b>' + (e.branch ? '<span>' + esc(e.branch) + '</span>' : ''), clip(e.goal, 600));
+    return out;
+  }
+  if (tab === 'ms') {
+    const ms = (v.plan && v.plan.milestones) || [];
+    return ms.map((m, i) => item('<b>' + (m.status === 'done' ? '✓' : m.status === 'skipped' ? '↷' : i === (v.progress || {}).done ? '▶' : '◦') + ' ' + (i + 1) + '. ' + esc(m.title) + '</b>' +
+      (m.commit ? '<span>' + esc(String(m.commit).slice(0, 9)) + '</span>' : '') + ((m.usage || {}).five_used != null ? '<span>' + esc((LANG === 'tr' ? '5 sa %' : '5h ') + m.usage.five_used + (LANG === 'tr' ? '' : '%')) + '</span>' : ''),
+      clip(m.goal || '', 400))).join('');
+  }
+  const kinds = tab === 'rep' ? ['report'] : ARC_DECISIONS;
+  return (v.board || []).filter(e => kinds.includes(e.kind)).slice(-150).reverse()
+    .map(e => item('<b>' + esc(who(e.speaker)) + '</b><span>' + esc(when(e.ts)) + '</span><span>' + esc(TX['k_' + e.kind] ? t('k_' + e.kind) : e.kind) + '</span>', tab === 'rep' ? e.text : clip(e.text, 500), tab === 'rep')).join('');
+}
+$('#archive').onclick = () => archiveDlg();
 $('#veil').addEventListener('click', e => { if (e.target.id === 'veil') closeDlg(); });
 function settingsDlg(hello) {
   openDlg('<h2>' + esc(hello ? t('setHello') : t('setTitle')) + '</h2><label>' + esc(t('setBoss')) + '<input id="sBoss" maxlength="24"></label>' +

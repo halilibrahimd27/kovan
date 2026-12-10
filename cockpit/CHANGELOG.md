@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0 — 2026-12-10
+
+**Office: the archive opens**
+- The *Archive* button (and the ARCHIVE sign on the floor) opens what the company knows, per crew: current and
+  earlier goals, the milestones with commits and five-hour shares, the decisions (yours, replans, verdicts, advice,
+  blockers, notes) and the shift reports, newest first, with a search box. It reads the boardroom kovan already
+  keeps; nothing new is stored.
+
 ## 0.18.0 — 2026-12-10
 
 **Finance keeps a budget per goal**

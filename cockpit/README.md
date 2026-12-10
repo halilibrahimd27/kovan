@@ -455,6 +455,11 @@ every crew's do. The windows are the account's, so other sessions running at the
 as a rough upper bound, and the basis tells you how much history it stands on. The control room shows the same line
 under the plan, and `/api/crew/suggest?goal=` answers with the proposal.
 
+**Archive** (the button, or the ARCHIVE sign on the floor) is what the company knows, per crew: its current and
+earlier goals, the milestones with their commits and five-hour shares, the decisions (yours, the Planner's replans,
+the reviewers' verdicts, the advisor's advice, blockers, notes) and the shift reports, newest first, with a search
+box. It reads the boardroom kovan already keeps; nothing new is stored.
+
 Names are yours to change: click a name on a card to rename that person, and ⚙ sets your own name, your character's
 hair and the cat's name (she is called Mır Mır until you decide otherwise). A character's name and look come from one
 choice, so a woman gets a woman's name and a man a man's; type a name kovan knows, such as Fatma or Mehmet, and the

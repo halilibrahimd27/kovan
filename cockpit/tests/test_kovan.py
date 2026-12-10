@@ -297,6 +297,7 @@ class HttpTests(unittest.TestCase):
         self.assertNotIn(b'__LANG__', page)
         self.assertIn("script-src 'self' 'unsafe-inline'", headers['Content-Security-Policy'])
         self.assertIn(b'/static/vendor/three.module.min.js', page)
+        self.assertIn(b'id="archive"', page)                                     # the archive: goals, milestones, decisions
         # the control room keeps the stricter policy: no same-origin script files
         _, headers, _ = self.raw_get('/')
         self.assertNotIn("'self' 'unsafe-inline'", headers['Content-Security-Policy'].split('script-src')[1].split(';')[0])
