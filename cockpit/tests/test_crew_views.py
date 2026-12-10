@@ -51,14 +51,16 @@ class NoteScheduleTests(unittest.TestCase):
             ('planner at 2', 'replan', None, 2),
             ('gone', 'never', 'gone', None),          # its milestone left the plan
             ('tester', 'never', 'role', 2),           # this crew has no Tester
-            ('planner at 3', 'never', 'last', 3),     # no Planner turn follows the last milestone
+            ('planner at 3', 'replan', None, 3),      # the last milestone still gives a waiting note its turn
             ('too late', 'never', 'past', 1)])        # its milestone is finished
 
     def test_planner_notes_before_the_plan_and_after_the_last_milestone(self):
         note = {'ts': 1, 'text': 'p', 'role': 'planner', 'delivered': False}
         self.assertEqual(self.when(a_crew([], phase='planning', notes=[note])), [('p', 'planning', None, None)])
         last = a_crew([ms(1, 'done'), ms(2, 'active')], current=1, notes=[note])
-        self.assertEqual(self.when(last), [('p', 'next_goal', None, 2)])
+        self.assertEqual(self.when(last), [('p', 'replan', None, 2)])         # a Planner turn after the last one
+        finished = a_crew([ms(1, 'done'), ms(2, 'done')], phase='done', current=2, notes=[note])
+        self.assertEqual(self.when(finished), [('p', 'next_goal', None, None)])
 
     def test_the_schedule_agrees_with_clean(self):
         """A planner note that the schedule says gets a turn after the milestone keeps clean() from skipping it."""
@@ -68,6 +70,11 @@ class NoteScheduleTests(unittest.TestCase):
             c = a_crew([ms(1, 'active'), ms(2)], notes=[note])
             self.assertEqual(crew.note_schedule(c)[0]['when'], 'replan')
             self.assertFalse(crews.clean(c, c['plan']['milestones'][0]))
+        for milestone in (None, 'm2'):                  # the last milestone: planner_note_waits gives the turn
+            note = {'ts': 1, 'text': 'p', 'role': 'planner', 'milestone': milestone, 'delivered': False}
+            c = a_crew([ms(1, 'done'), ms(2, 'active')], current=1, notes=[note])
+            self.assertEqual(crew.note_schedule(c)[0]['when'], 'replan')
+            self.assertTrue(crews.planner_note_waits(c, c['plan']['milestones'][1]))
 
 
 class PushStateTests(unittest.TestCase):

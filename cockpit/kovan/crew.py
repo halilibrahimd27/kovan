@@ -313,7 +313,7 @@ def note_schedule(crew):
     next: with the next task of its role (or of any role); milestone: once that milestone is current; planning: with
     the Planner's planning turn; replan: in a Planner turn after the milestone, even a clean one; next_goal: when the
     Planner plans the next goal; never: no turn will take it (its milestone is gone or finished, or its role has no
-    turn)."""
+    turn). Kept in step with Crews.planner_note_waits by the tests."""
     plan = (crew.get('plan') or {}).get('milestones') or []
     ids = [m['id'] for m in plan]
     i = crew.get('current') or 0
@@ -334,13 +334,14 @@ def note_schedule(crew):
         elif role == 'tester' and not crew['options'].get('tester') or role == 'ideator' and plan:
             when, why = 'never', 'role'
         elif role == 'planner':
-            later = at is not None and any(x['status'] == 'pending' for x in plan[at + 1:])
+            # A waiting Planner note gets a Planner turn after its milestone, even a clean one and even the last
+            # (Crews.planner_note_waits); with no milestone left it waits for the next goal's planning.
             if planning and not ms:
                 when, why = 'planning', None
-            elif later:
+            elif at is not None and plan[at]['status'] not in ('done', 'skipped'):
                 when, why = 'replan', None
             else:
-                when, why = ('next_goal', None) if not ms else ('never', 'last')
+                when, why = 'next_goal', None
         else:
             when, why = ('milestone' if ms and ms != current else 'next'), None
         item.update(when=when, why=why)

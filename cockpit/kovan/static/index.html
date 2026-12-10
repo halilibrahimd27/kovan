@@ -2084,7 +2084,7 @@ function pushBannerHTML(c){const g=c.git||{};if(!g.unpushed)return'';
 
 /* ---- notes that have not reached a role yet, with when they go out (crew.note_schedule) */
 function noteWhen(n){const tr=LANG==='tr',r=n.role?roleName(n.role):'',m=n.number?(tr?n.number+'. kilometre taşı':'milestone '+n.number)+(n.title?' “'+n.title+'”':''):'';
-  if(n.when==='never')return(tr?'Hiç gitmeyecek: ':'Never delivered: ')+({gone:tr?'kilometre taşı artık planda yok':'its milestone is no longer in the plan',past:tr?'kilometre taşı bitti':'its milestone is finished',role:tr?'bu ekipte '+r+' rolünün turu yok':'the '+r+' has no turn in this crew',last:tr?'son kilometre taşından sonra Planlayıcı turu yok':'no Planner turn follows the last milestone'}[n.why]||'');
+  if(n.when==='never')return(tr?'Hiç gitmeyecek: ':'Never delivered: ')+({gone:tr?'kilometre taşı artık planda yok':'its milestone is no longer in the plan',past:tr?'kilometre taşı bitti':'its milestone is finished',role:tr?'bu ekipte '+r+' rolünün turu yok':'the '+r+' has no turn in this crew'}[n.why]||'');
   if(n.when==='planning')return tr?'Planlayıcının sıradaki planlama turunda':'With the Planner’s next planning turn';
   if(n.when==='replan')return tr?m+' bittikten sonraki Planlayıcı turunda (temiz geçse bile)':'In a Planner turn after '+m+', even a clean one';
   if(n.when==='next_goal')return tr?'Planlayıcı sıradaki hedefi planlarken (son kilometre taşından sonra Planlayıcı turu yok)':'When the Planner plans the next goal (no Planner turn follows the last milestone)';
