@@ -2345,6 +2345,8 @@ def build_parser(defaults):
     p.add_argument('--skill-add', metavar='SOURCE',
                    help='copy skills (folders with a SKILL.md) from a folder or a git URL into your library, then exit; '
                         'read a skill before you add it — your roles follow it')
+    p.add_argument('--archive', metavar='FOLDER', nargs='?', const='.',
+                   help='print the company archive kovan keeps for a project folder (goals, decisions, lessons), then exit')
     p.add_argument('--version', action='version', version='kovan ' + __version__)
     return p
 
@@ -2380,6 +2382,15 @@ def main(argv=None):
             print('installed into %s: %s' % (tilde(skills.user_dir()), ', '.join(names)))
         for x in skills.library():
             print('%-24s %-6s %s' % (x['name'], x['source'], x['description']))
+        return
+    if args.archive:
+        from . import brain
+        folder = os.path.abspath(os.path.expanduser(args.archive))
+        if not brain.exists(folder):
+            sys.exit('kovan: no archive for %s yet (crews keep one from their first finished milestone)' % tilde(folder))
+        print('# %s\n' % tilde(brain.path(folder)))
+        with open(brain.path(folder), encoding='utf-8') as f:
+            print(f.read())
         return
     if args.doctor:
         from . import doctor

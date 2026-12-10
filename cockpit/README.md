@@ -472,6 +472,24 @@ kovan --skill-add https://github.com/<org>/<repo>    # the same from a git repos
 Your skills live in `~/.config/kovan/skills/` and win over a bundled skill of the same name. Linked files are not
 copied. A skill is instructions your roles follow, with their permissions: read it before you add it.
 
+### The company archive
+
+A crew's work used to be forgotten when its goal ended: the next goal, or the next crew in the same folder, met the
+same pitfalls again. Now kovan keeps an **archive** per project folder (`brain`, on for new crews), written by kovan
+itself from what already happened, so it costs no tokens:
+
+- **Goals**: each goal and how it closed (milestones done, commits);
+- **Decisions**: each finished milestone — the Reviewer's summary of what it did, and its commit;
+- **Lessons**: why a milestone was sent back before it passed (*Step 2: passed at attempt 2; first sent back by the
+  Reviewer: …*), and what did not pass at all.
+
+Each section keeps its latest entries, so the file stays small. The Planner gets the lessons with the first plan of a
+goal (*plan so they do not repeat*); every role's charter names the file in one line and the role reads it only when it
+needs the history behind the code. Each project has its own folder under `~/.local/state/kovan/brain/`, and a role can
+read only its own project's archive. The entries come from the roles' summaries, so the prompts call them notes, not
+instructions. `kovan --archive [FOLDER]` prints one; the crew page shows the counts and the path. Crews created before
+keep their prompts and write no archive until you switch it on.
+
 ### Roles on Codex
 
 Every role runs on a coding-agent CLI, and the CLI is part of its model setting: in the crew's settings each role

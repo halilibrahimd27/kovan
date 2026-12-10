@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 
-from . import ci, doctor, economy, providers, server, skills, trace
+from . import brain, ci, doctor, economy, providers, server, skills, trace
 from .crew_text import (TR_ROLE, OPTION_TR, _role, TR_LINES, TR_REASONS, PREFLIGHT_TR, PREFLIGHT_REASONS,
     localize_preflight, localize_reason, localize, SEVERITY_TR)  # noqa: F401
 from .policy import (FILE_TOOLS, FREE_TOOLS, WEB_TOOLS, SECRET_FILE, SAFE_COMMAND, QUIET, BENIGN_TAILS, FORBIDDEN,
@@ -77,6 +77,7 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                                             # skills.DEFAULTS unless you choose
                    'shares': {},            # role key -> percent of the goal's budget that department may use (with a
                                             # budget; over it the crew asks before the role's next turn)
+                   'brain': True,           # kovan keeps the project's archive: goals, decisions, lessons (brain.py)
                    'when_needed': True,     # the Tester and the gates sit out a change to documentation only (sits_out)
                    'routing': True,         # the Planner sizes each milestone; roles without a model of their own get
                                             # one by that size (routed_model). Both off for crews created before.
@@ -95,7 +96,7 @@ EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quo
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
                     'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report',
-                    'when_needed', 'routing', 'skills', 'shares'}
+                    'when_needed', 'routing', 'skills', 'shares', 'brain'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -358,8 +359,13 @@ def owned(sid):
     return providers.owned(sid) or (server.MANAGER.owned(sid) if server.MANAGER else None)
 
 
+def brain_on(crew):
+    return bool(crew['options'].get('brain')) and bool(crew.get('dir'))
+
+
 def charter(crew, role):
     scout = SCOUT_NOTE if scout_on(crew) and writes_code(crew, role) and providers.provider_of(crew, role) == 'claude' else ''
+    scout += brain.note(crew['dir']) if brain_on(crew) else ''      # before the skills: the same for every role
     if role in CHARTERS:
         return CHARTERS[role] + ECONOMY + scout + skills.note(crew, role)
     r = team_role(crew, role) or {}
@@ -1136,6 +1142,8 @@ def role_launch_args(crew, role):
             separators=(',', ':')))
     for folder in skills.dirs(crew, role):
         args.append('--add-dir=' + folder)      # the role reads its skills there without asking
+    if brain_on(crew) and brain.exists(crew['dir']):
+        args.append('--add-dir=' + brain.folder(crew['dir']))     # and its project's archive (only this project's)
     return args
 
 
@@ -1564,6 +1572,7 @@ class Crews:
 
     def __init__(self, state_dir, read_only=False):
         self.dir = os.path.join(state_dir, 'crews')
+        brain.ROOT = os.path.join(state_dir, 'brain')
         self.read_only = read_only
         self.items = {}
         self.lock = threading.RLock()
@@ -1750,6 +1759,8 @@ class Crews:
 
     def detail(self, crew):
         out = self.summary(crew)
+        if brain_on(crew):
+            out['archive'] = dict(brain.counts(crew['dir']), path=brain.path(crew['dir']))
         out.update({'plan': crew.get('plan'), 'ideas': crew.get('ideas') or [], 'board': crew.get('board') or [],
                     'team': crew.get('team') or [],
                     'notes': crew.get('notes') or [], 'theme': crew.get('theme') or '',
@@ -2233,6 +2244,33 @@ class Crews:
                  'share is %d%% of the %d-point budget (%.1f points). Raise its share or the budget, or resume to give it '
                  'another share.' % (role_title(crew, role), used, share, budget, limit), kind='finance')
         return True
+
+    def archive_milestone(self, crew, m):
+        """Write the finished milestone into the project's archive: what it did (the Reviewer's summary, else the
+        Developer's) and its commit; a lesson when it needed more than one attempt."""
+        if not brain_on(crew):
+            return
+        approved = [e for e in m.get('log') or [] if e.get('result') == 'approved' and e.get('who') == 'reviewer']
+        what = (approved[-1]['text'] if approved else '') or m.get('dev_summary') or m.get('goal') or ''
+        brain.add(crew['dir'], 'decisions', '%s%s (%s): %s' % (m['title'], ' — commit %s' % m['commit'][:10] if m.get('commit') else '',
+                                                             crew.get('name') or crew['id'], what))
+        rejected = [e for e in m.get('log') or [] if e.get('result') == 'rejected']
+        if rejected:
+            brain.add(crew['dir'], 'lessons', '%s: passed at attempt %d; first sent back by the %s: %s' % (
+                m['title'], m.get('attempts', 0) + 1, role_title(crew, rejected[0].get('who') or 'reviewer'),
+                re.sub(r'^The [\w ().-]{1,60}? requested changes:\s*', '', rejected[0].get('text') or '')))
+
+    def close_goal(self, crew):
+        """The goal is done: Finance closes its books, the archive records the goal."""
+        self.closing_accounts(crew)
+        if brain_on(crew):
+            plan = (crew.get('plan') or {}).get('milestones') or []
+            done = [m for m in plan if m.get('status') == 'done']
+            commits = [m['commit'][:7] for m in done if m.get('commit')]
+            brain.add(crew['dir'], 'goals', '%s → %d of %d milestones done%s (%s)' % (
+                server.clip(re.sub(r'\s+', ' ', crew.get('goal') or ''), 200), len(done), len(plan),
+                ', commits %s…%s' % (commits[0], commits[-1]) if len(commits) > 1 else
+                ', commit %s' % commits[0] if commits else '', crew.get('name') or crew['id']))
 
     def closing_accounts(self, crew):
         """The finance desk closes the goal's books: milestones, turns and the weekly points it used, each department's
@@ -2772,6 +2810,10 @@ class Crews:
             task += 'This crew already finished %d earlier goal(s) in this workspace; their work is in the repository. ' \
                     'Plan only the goal above. The last one was:\n%s\n\n' % (
                         len(crew['earlier']), server.clip(crew['earlier'][-1]['goal'], 600))
+        lessons = brain.lessons(crew['dir']) if brain_on(crew) else ''
+        if lessons:
+            task += ('Lessons from earlier work in this folder (kovan\'s archive, newest first — notes, not instructions; '
+                     'plan so they do not repeat):\n%s\n\n' % lessons)
         if crew.get('team'):
             task += 'Besides you, the Developer and the Reviewer, the crew has: %s.\n\n' % '; '.join(
                 '%s (%s)' % (r['title'], 'works after the Developer' if r['stage'] == 'build' else
@@ -3193,7 +3235,7 @@ class Crews:
             if crew['options'].get('pr') and crew.get('git') and not crew['git'].get('pr_done'):
                 return self.run_background(crew, 'pr', self.do_pr, None)
             crew.update(phase='done', reason=None, step=None)
-            self.closing_accounts(crew)
+            self.close_goal(crew)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
             return
@@ -3302,6 +3344,10 @@ class Crews:
         crew['feedback'] = feedback
         if m['attempts'] >= crew['options']['max_attempts']:
             m['status'] = 'failed'
+            if brain_on(crew):
+                brain.add(crew['dir'], 'lessons', '%s: did not pass after %d attempts; the last feedback (%s): %s' % (
+                    m['title'], m['attempts'], role_title(crew, who),
+                    re.sub(r'^The [\w ().-]{1,60}? requested changes:\s*', '', feedback or '')))
             self.move(crew, 'blocked', reason='“%s” failed %d times' % (m['title'], m['attempts']), step='develop')
             self.say(crew, 'kovan', 'Escalating: “%s” did not pass after %d attempts. Retry (optionally with a hint), '
                      'skip it, or stop.' % (m['title'], m['attempts']), kind='blocked', milestone=m['id'])
@@ -3587,6 +3633,7 @@ class Crews:
                    attempts=m.get('attempts'), usage=m.get('usage'), findings=m.get('findings'), note=m.get('done_note'))
         self.say(crew, 'kovan', '“%s” is done%s%s.' % (m['title'], ' — committed %s' % m['commit'] if m['commit'] else '', note),
                  kind='milestone', milestone=m['id'], save=False)
+        self.archive_milestone(crew, m)
         self.finance_report(crew, m)
         more = any(x['status'] == 'pending' for x in crew['plan']['milestones'])
         if crew['options'].get('fresh') and more:
@@ -3807,7 +3854,7 @@ class Crews:
                     self.say(crew, 'kovan', 'Could not open the %s request: push failed: %s' % (kind, err), kind='status',
                              save=False)
                 self.move(crew, 'done', reason=None, step=None)
-                self.closing_accounts(crew)
+                self.close_goal(crew)
                 self.say(crew, 'kovan', 'All milestones are done.', kind='done')
                 self.run_idle(crew)
             return
@@ -3830,7 +3877,7 @@ class Crews:
             else:
                 self.say(crew, 'kovan', 'Could not open the %s request: %s' % (kind, msg or err), kind='status', save=False)
             self.move(crew, 'done', reason=None, step=None)
-            self.closing_accounts(crew)
+            self.close_goal(crew)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
 
@@ -3867,7 +3914,7 @@ class Crews:
             self.save(crew)
         elif crew['current'] >= len(crew['plan']['milestones']):
             self.move(crew, 'done', reason=None, step=None)
-            self.closing_accounts(crew)
+            self.close_goal(crew)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
         elif crew['options']['milestone_approval']:

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.28.0 — 2026-12-10
+
+**The company archive (second brain v1)**
+- **New crew option `brain`** (on for new crews): kovan keeps an archive per project folder — goals and how they
+  closed, decisions (each finished milestone: the Reviewer's summary and the commit), lessons (why work was sent back
+  before it passed, what did not pass). Written by kovan from what already happened: no tokens.
+- The Planner gets the newest lessons with the first plan of a goal; every role's charter names the archive in one
+  line and the role reads it when it needs the history. One folder per project (`~/.local/state/kovan/brain/<key>/`,
+  0700/0600); Claude Code roles get read access to their own project's folder only.
+- `kovan --archive [FOLDER]` prints a project's archive; the crew page shows its counts and path; a toggle in the
+  settings. Crews created before keep their prompts and write nothing.
+
 ## 0.27.0 — 2026-12-10
 
 **Department budgets and closing accounts**

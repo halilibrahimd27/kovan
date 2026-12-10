@@ -16,7 +16,8 @@ OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar',
              'push_command': 'push komutu', 'request_command': 'istek komutu', 'auto_next': 'sıradaki hedef', 'trace': 'izleme kaydı', 'commit_trailer': 'commit imzası', 'advisor': 'danışman', 'start_at': 'başlama saati',
              'replan': 'yeniden planlama', 'approver': 'plan onayı', 'context_window': 'bağlam tavanı', 'scout': 'kâşif',
              'scout_model': 'kâşif modeli', 'batch_nudge': 'toplu okuma hatırlatması', 'handoff': 'yapılandırılmış devir', 'lean_tools': 'yalın araçlar',
-             'when_needed': 'yalnız gerektiğinde', 'routing': 'model yönlendirme'}
+             'when_needed': 'yalnız gerektiğinde', 'routing': 'model yönlendirme',
+             'shares': 'departman payları', 'brain': 'şirket arşivi'}
 
 
 SPEND_TR = {'searches': 'aramalar', 'printing files': 'dosya yazdırma', 'edits': 'düzenlemeler', 'commands': 'komutlar',
