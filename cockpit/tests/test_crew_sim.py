@@ -40,6 +40,11 @@ def local(days, hhmm, base):
 BASE = local(0, '00:00', _time.mktime((2027, 1, 11, 12, 0, 0, 0, 0, -1)))
 
 
+def busiest_hour(c):
+    """The most boardroom lines in one hour of the crew's life (a loop that pauses and resumes floods the board)."""
+    return max(collections.Counter(e['ts'] // 3600000 for e in c['board']).values())
+
+
 class Clock:
     """Stands in for the time module: time() is simulated, the rest is the real module."""
 
@@ -206,6 +211,7 @@ class SimCrews(crew.Crews):
 
     def save(self, c):
         self.sim.saves += 1
+        self.sim.save_hours[int(self.sim.clock.t // HOUR)] += 1
         super().save(c)
 
     def complete(self, c, m, sha, note=''):
@@ -241,11 +247,13 @@ class Sim:
         self.jobs, self.git, self.meter = Jobs(), FakeGit(), None
         self.prompts, self.saves, self.events = [], 0, []
         self.completed, self.deliveries, self.reported = collections.Counter(), collections.Counter(), collections.Counter()
+        self.save_hours = collections.Counter()
         self.push_ok = lambda: True
         self.pushes = []
         self.reject, self.block, self.limit_hits, self.milestones, self.amend, self.no_json = 0.0, 0.0, 0.0, 4, 0.0, 0.0
-        self.violations, self.ticks, self.problems, self.note_at, self.hold = [], 0, [], {}, None
-        self.note_time, self.done_at, self.script, self.long_turns = {}, {}, {}, 0.0
+        self.ticks, self.problems, self.note_at, self.note_time, self.done_at = 0, [], {}, {}, {}
+        self.hold, self.script, self.long_turns, self.trail = None, {}, 0.0, []
+        self._active, self._last_board, self._last_phase = start, None, None
         self.tmp = tempfile.mkdtemp(prefix='kovan-sim-')
         self.state, self.work = os.path.join(self.tmp, 'state'), os.path.join(self.tmp, 'work')
         self.patches = []
@@ -380,17 +388,14 @@ class Sim:
         c = self.crew
         broken = crew.check_invariants(c, self.before) + self.problems
         if broken:
-            self.violations.append((self.clock.t, where, c['phase'], c.get('step'), broken))
             self.test.fail('%s at %s after %s (%s / %s): %s\n%s' % (
                 broken, _time.strftime('%d.%m %H:%M', _time.localtime(self.clock.t)), where, c['phase'], c.get('step'),
-                self.trail(), [b['text'][:90] for b in c['board'][-6:]]))
+                self.trail[-12:], [b['text'][:90] for b in c['board'][-6:]]))
         self.before = crew.invariant_state(c)
 
-    def trail(self):
-        return getattr(self, '_trail', [])[-12:]
-
     def log(self, what):
-        self._trail = getattr(self, '_trail', []) + [(_time.strftime('%d %H:%M', _time.localtime(self.clock.t)), what)]
+        """What happened lately, for the failure message."""
+        self.trail.append((_time.strftime('%d %H:%M', _time.localtime(self.clock.t)), what))
 
     def run_jobs(self):
         for _ in range(50):
@@ -427,7 +432,7 @@ class Sim:
         c = self.crew
         board = len(c['board']) and c['board'][-1]['id']
         busy = self.jobs.queue or any(s.status == 'working' for s in server.MANAGER.sessions.values())
-        if busy or board != getattr(self, '_last_board', None) or c['phase'] != getattr(self, '_last_phase', None):
+        if busy or board != self._last_board or c['phase'] != self._last_phase:
             self._last_board, self._last_phase, self._active = board, c['phase'], self.clock.t
             return
         expected = c['phase'] in crew.WORKING or (c['phase'] == 'plan_review' and (
@@ -479,7 +484,6 @@ class Sim:
 
     def reports(self):
         return [b for b in self.crew['board'] if b['kind'] == 'report']
-
 
 
 class InvariantTests(unittest.TestCase):
@@ -550,18 +554,16 @@ class RegressionTests(unittest.TestCase):
         sim.run(sim.clock.t + 2 * HOUR)
         self.assertEqual((sim.crew['phase'], len(sim.prompts)), ('stopped', prompts))
 
-    def test_a_failure_during_a_pause_blocks_the_crew(self):
-        sim = self.sim(max_attempts=1)
-        sim.reject = 1.0
-        self.hold_until_job(sim, 'crew-diff')
+    def test_a_background_step_that_blocks_during_a_pause_blocks_the_crew(self):
+        # A blocker needs you anyway: it ends the pause, with its reason (and no pause left over).
+        sim = self.sim(branch='kovan/sim', push=True, push_command='push {branch}', ci=True, ci_command='ci {sha}')
+        sim.push_ok = lambda: False
+        self.hold_until_job(sim, 'crew-commit')
+        sim.act('pause')
         sim.run_jobs()
-        sim.run(sim.clock.t + HOUR, stop=lambda c: c['phase'] == 'blocked')
-        self.assertEqual(sim.crew['phase'], 'blocked')
         c = sim.crew
-        c.update(phase='paused', paused_from='building', reason='paused by you')     # as if the pause had come first
-        sim.before = crew.invariant_state(c)
-        sim.crews.block(c, 'check failed: boom')
-        self.assertEqual((c['phase'], c['reason'], c.get('paused_from')), ('blocked', 'check failed: boom', None))
+        self.assertEqual((c['phase'], c['reason'], c.get('paused_from'), c.get('pause_kind')),
+                         ('blocked', 'push failed: remote: connection refused', None, None))
 
     def test_no_task_while_paused_and_no_pause_from_a_pause(self):
         # The diff step built the Reviewer's task after you paused: the task went out anyway, and outside the working
@@ -760,7 +762,9 @@ class LongRunTests(unittest.TestCase):
             self.assertTrue(crew.worked(c, local(day, '02:00', BASE), local(day, '07:00', BASE)))
         # no busy loop: bounded saves and board lines per simulated hour
         hours_run = (sim.clock.t - local(0, '01:30', BASE)) / HOUR
-        self.assertLess(sim.saves / hours_run, 40, sim.saves)
+        self.assertLess(sim.saves / hours_run, 10, sim.saves)
+        self.assertLessEqual(max(sim.save_hours.values()), 26, 'busy loop?')
+        self.assertLessEqual(busiest_hour(c), 26, 'busy loop?')
         self.assertLess(len(c['board']), crew.BOARD_LIMIT)
 
 
@@ -865,7 +869,9 @@ class RandomRunTests(unittest.TestCase):
         self.assertTrue(all(v <= 1 for v in sim.deliveries.values()), ('note delivered twice', sim.deliveries))
         self.assertTrue(all(v == 1 for v in sim.reported.values()), ('a shift reported twice', sim.reported))
         hours_run = max((sim.clock.t - began) / HOUR, 1)
-        self.assertLess(sim.saves / hours_run, 60, ('busy loop?', sim.saves, hours_run))
+        self.assertLess(sim.saves / hours_run, 20, ('busy loop?', sim.saves, hours_run))
+        self.assertLessEqual(max(sim.save_hours.values()), 26, ('busy loop?', sim.save_hours.most_common(3)))
+        self.assertLessEqual(busiest_hour(c), 26, 'busy loop?')
         if c['phase'] == 'done':
             last = max((n for n, (sid, p) in enumerate(sim.prompts) if 'Review it.' in p), default=-1)
             done = {m['id'] for m in c['plan']['milestones'] if m['status'] == 'done'}
