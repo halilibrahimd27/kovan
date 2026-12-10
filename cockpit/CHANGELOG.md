@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.20.0 — 2026-12-10
+
+**Structured hand-off**
+- **New crew option `handoff`** (on for new crews; crews created before keep free prose until you switch it on, so a
+  running crew's prompts stay byte for byte the same). The Developer hands over evidence per acceptance criterion
+  (by number), the commands it ran with exit codes, what it did not verify and where to look first; the Tester hands
+  over the tests it added, what it ran and what it did not. The Tester and the Reviewer get each criterion with its
+  evidence or *NO EVIDENCE GIVEN* and are asked to check the pointers instead of re-exploring; gates, build roles
+  and the Planner read the same note.
+- The boardroom shows the hand-off in one short block (*Evidence: 2/3 criteria*, the commands, what was not
+  verified); the crew page shows the evidence under each acceptance criterion.
+- Before, the Reviewer never saw the Tester's report; with the hand-off it does.
+
 ## 0.19.0 — 2026-12-10
 
 **Office: the archive opens**

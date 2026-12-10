@@ -32,7 +32,8 @@ from .policy import (FILE_TOOLS, FREE_TOOLS, WEB_TOOLS, SECRET_FILE, SAFE_COMMAN
     ALLOWED_FORBIDDEN, SHELL_CHARS, FORBIDDEN_WORDS, ALLOWED_FORBIDDEN_WORDS, SEPARATORS, READ_ONLY, RG_UNSAFE,
     FIND_UNSAFE, mask_quoted, segments, path_args, SED_PRINT, read_only, match_pattern)  # noqa: F401
 from .prompts import (ECONOMY, SCAN_NOTE, SCOUT_AGENT_PROMPT, SCOUT_NOTE, CONTINUE, LANGUAGE_NOTE, CONTRACT,
-    CHARTERS, ROLE_PRESETS, TEMPLATES, STAGE_RULES, _digest, PROMPT_VERSION, prompt_sha)  # noqa: F401
+    CHARTERS, ROLE_PRESETS, TEMPLATES, STAGE_RULES, HANDOFF_DEVELOP, HANDOFF_TEST, HANDOFF_READ, _digest,
+    PROMPT_VERSION, prompt_sha)  # noqa: F401
 
 ROLES = ('ideator', 'planner', 'developer', 'tester', 'reviewer')
 TITLES = {'ideator': 'Ideator', 'planner': 'Planner', 'developer': 'Developer', 'tester': 'Tester',
@@ -68,6 +69,8 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'scout': True,           # a read-only session on a cheaper model briefs the Developer per milestone
                    'scout_model': 'sonnet',  # the scout's model (also the Developer's search helper)
                    'batch_nudge': False,    # remind a role inside its turn when it reads one thing per request (tripguard.py)
+                   'handoff': True,         # the Developer and the Tester hand over a schemed note, not free prose (crews
+                                            # created before it read the option as off: see structured)
                    # security scans and the shift report (see run_scans and shift_report)
                    'scan_command': '',      # kovan runs it before the security gate; its report goes to that role
                    'scan_timeout': 1800,
@@ -82,7 +85,7 @@ COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'eg
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
-                    'scout', 'scout_model', 'batch_nudge', 'scan_command', 'scan_timeout', 'report'}
+                    'scout', 'scout_model', 'batch_nudge', 'handoff', 'scan_command', 'scan_timeout', 'report'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -373,6 +376,119 @@ def carried_findings(crew, m):
             'keeps its open items (its issue or follow-up list; if it has none, a short FOLLOW-UPS.md), with where it '
             'will be handled — a later milestone or goal — unless this milestone fixes it or it no longer applies; say '
             'which in your summary:\n%s\n' % server.clip('\n\n'.join(parts), 8000))
+
+
+REVIEW_SHAPE = ('JSON shape: {"verdict": "approve" | "changes", "summary": str, "issues": [{"severity": "high" | '
+                '"medium" | "low", "file": str, "note": str}], "commit_message": "conventional commit subject in '
+                'English, imperative mood, at most 72 characters including the type, e.g. feat(parser): add table '
+                'support", "commit_body": "2-5 short lines in English: what changed and why"}')
+
+
+# ---- the structured hand-off (option handoff)
+def structured(crew):
+    """Do the Developer and the Tester hand over a schemed note? Crews created before the option existed lack the key
+    and keep free prose until the operator turns it on, so a running crew's measurements stay comparable."""
+    return bool(crew['options'].get('handoff', False))
+
+
+def _runs(items):
+    """The commands a role says it ran: [{'command', 'exit' (int or None), 'result'}], at most 8."""
+    out = []
+    for r in items[:8] if isinstance(items, list) else []:
+        if not isinstance(r, dict) or not str(r.get('command') or '').strip():
+            continue
+        try:
+            code = int(r.get('exit'))
+        except (TypeError, ValueError):
+            code = None
+        out.append({'command': server.clip(str(r['command']).strip(), 200), 'exit': code,
+                    'result': server.clip(str(r.get('result') or '').strip(), 200)})
+    return out
+
+
+def _texts(items, limit, size):
+    return [server.clip(str(x).strip(), size) for x in (items if isinstance(items, list) else [])[:limit]
+            if str(x or '').strip()]
+
+
+def read_handoff(data, criteria):
+    """The Developer's hand-off from its reply: evidence per acceptance criterion (by number, 1-based), the commands
+    it ran, what it did not prove and where to look first. None when the reply carries none of it."""
+    evidence = {}
+    for c in data.get('criteria') if isinstance(data.get('criteria'), list) else []:
+        try:
+            n = int(c.get('n'))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        text = str(c.get('evidence') or '').strip()
+        if 1 <= n <= criteria and text and n not in evidence:
+            evidence[n] = server.clip(text, 300)
+    h = {'criteria': [{'n': n, 'evidence': evidence[n]} for n in sorted(evidence)], 'ran': _runs(data.get('ran')),
+         'unverified': server.clip(str(data.get('unverified') or '').strip(), 600),
+         'look_first': server.clip(str(data.get('look_first') or '').strip(), 600)}
+    return h if any(h.values()) else None
+
+
+def read_tested(data):
+    """The Tester's hand-off: the tests it added, the commands it ran and what it did not run."""
+    t = {'added': _texts(data.get('added'), 12, 200), 'ran': _runs(data.get('ran')),
+         'not_run': server.clip(str(data.get('not_run') or '').strip(), 600)}
+    return t if any(t.values()) else None
+
+
+def runs_text(runs):
+    return '; '.join('`%s` → %s%s' % (r['command'], 'exit %s' % ('?' if r['exit'] is None else r['exit']),
+                                      ' (%s)' % r['result'] if r['result'] else '') for r in runs)
+
+
+def handoff_text(m):
+    """What the next roles read from the Developer: the structured hand-off when there is one (every acceptance
+    criterion with its evidence, or the plain statement that none was given), else its summary."""
+    h, summary = m.get('handoff'), m.get('dev_summary', '')
+    if not h:
+        return summary
+    evidence = {c['n']: c['evidence'] for c in h['criteria']}
+    lines = [summary, '', 'Acceptance criteria and their evidence:']
+    lines += ['%d. %s — %s' % (i, a, evidence.get(i) or 'NO EVIDENCE GIVEN') for i, a in enumerate(m['acceptance'], 1)]
+    if h['ran']:
+        lines.append('Ran: ' + runs_text(h['ran']))
+    if h['unverified']:
+        lines.append('Not verified: ' + h['unverified'])
+    if h['look_first']:
+        lines.append('Look first: ' + h['look_first'])
+    if m.get('dev_files'):
+        lines.append('Files: ' + ', '.join(m['dev_files']))
+    return '\n'.join(lines)
+
+
+def tested_text(m):
+    """What the Reviewer reads from the Tester (structured hand-off only)."""
+    t = m.get('tested')
+    if not t:
+        return ''
+    lines = [t.get('summary') or '']
+    if t['added']:
+        lines.append('Added: ' + '; '.join(t['added']))
+    if t['ran']:
+        lines.append('Ran: ' + runs_text(t['ran']))
+    if t['not_run']:
+        lines.append('Not run: ' + t['not_run'])
+    return '\n'.join(x for x in lines if x)
+
+
+def handoff_board(m, summary, files):
+    """The Developer's board line with a structured hand-off: short enough for the boardroom, the rest is on the plan."""
+    h = m.get('handoff') or {}
+    lines = [summary or 'Done.']
+    if m['acceptance']:
+        lines.append('Evidence: %d/%d criteria' % (len(h.get('criteria') or []), len(m['acceptance'])))
+    if h.get('ran'):
+        lines.append('Ran: ' + runs_text(h['ran']))
+    if h.get('unverified'):
+        lines.append('Not verified: ' + h['unverified'])
+    if files:
+        lines.append('Files: ' + ', '.join(files))
+    return '\n'.join(lines)
 
 
 # ---- what the crew page shows next to the plan (read-only views: they never change the crew)
@@ -2356,7 +2472,8 @@ class Crews:
         task = ('Project: %s\nPlan summary: %s\n\nMilestone %d of %d: %s\n%s\nAcceptance criteria:\n%s\n\n'
                 'Already done (committed; read the code and git log for details):\n%s\nCheck command: %s\n' % (
                     crew['goal'], plan.get('summary', ''), number, total, m['title'], m['goal'],
-                    '\n'.join('- ' + a for a in m['acceptance']) or '- (see goal)', history,
+                    '\n'.join(('%d. ' % i if structured(crew) else '- ') + a for i, a in enumerate(m['acceptance'], 1))
+                    or '- (see goal)', history,
                     crew['options']['check'] or plan.get('check_command') or '(none)'))
         task += self.commands_note(crew)
         if m.get('brief'):
@@ -2366,10 +2483,17 @@ class Crews:
         task += carried_findings(crew, m)
         if crew.get('feedback'):
             task += '\nThis is attempt %d. Fix these problems first:\n%s\n' % (m['attempts'] + 1, crew['feedback'])
+        if structured(crew):
+            return task + '\n' + HANDOFF_DEVELOP
         return task + ('\nImplement the milestone. JSON shape: {"status": "done" | "blocked", "summary": "what you '
                        'changed and why", "files": [str], "blocker": "only if blocked: what you need from a human"}')
 
     def test_task(self, crew, m, dev_summary):
+        if structured(crew):
+            return ('Milestone: %s\n%s\n\nThe Developer\'s hand-off:\n%s\n\n%s\n\nCheck command: %s\n%s\n%s' % (
+                m['title'], m['goal'], handoff_text(m), HANDOFF_READ,
+                crew['options']['check'] or crew['plan'].get('check_command') or '(none)', self.commands_note(crew),
+                HANDOFF_TEST))
         return ('Milestone: %s\n%s\nAcceptance criteria:\n%s\n\nThe Developer says:\n%s\n\nCheck command: %s\n%s\n'
                 'Add or strengthen tests for every criterion and run them. JSON shape: {"status": "pass" | "fail", '
                 '"summary": str, "failures": "concrete reproduction if anything fails"}' % (
@@ -2380,28 +2504,31 @@ class Crews:
         return ('Milestone: %s\n%s\nAcceptance criteria:\n%s\n\nThe Developer says:\n%s\n\nCheck command: %s\n%s\n'
                 'Do your part for this milestone, as your role describes. JSON shape: {"status": "done" | "fail", '
                 '"summary": "what you changed", "problems": "only if fail: what the Developer must fix"}' % (
-                    m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']), m.get('dev_summary', ''),
+                    m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']), handoff_text(m),
                     crew['options']['check'] or crew['plan'].get('check_command') or '(none)', self.commands_note(crew)))
 
     def gate_task(self, crew, m, role, diff, scan=None, note=''):
         scans = ('\n\n%s\n```\n%s\n```' % (SCAN_NOTE % (crew['options'].get('scan_command'), scan['code']), scan['output'])
                  if scan else '')
         return ('Milestone: %s\n%s\n\nThe Developer says:\n%s\n\nThe check passed and the Reviewer approved it. The staged '
-                'diff that is about to be committed:\n```diff\n%s\n```' % (m['title'], m['goal'], m.get('dev_summary', ''), diff)
+                'diff that is about to be committed:\n```diff\n%s\n```' % (m['title'], m['goal'], handoff_text(m), diff)
                 + ('\n\n' + note if note else '') + scans + '\n\n%s\n\nJSON shape: {"verdict": "approve" | '
                 '"changes", "summary": str, "findings": [{"severity": "critical" | "high" | "medium" | "low", "file": str, '
                 '"line": int, "note": "what is wrong and how it can go wrong", "fix": "how to fix it"}]} — an empty '
                 'findings list when there is nothing to report.' % block_text(role['block_on']))
 
     def review_task(self, crew, m, diff, check, dev_summary, note=''):
+        if structured(crew):
+            tester = tested_text(m)
+            return ('Milestone: %s\n%s\n\nThe Developer\'s hand-off:\n%s\n%s\n%s\n\nCheck command result:\n%s\n\n'
+                    'The staged diff for this milestone:\n```diff\n%s\n```%s\n\nReview it. %s' % (
+                        m['title'], m['goal'], handoff_text(m) + carried_findings(crew, m),
+                        ('\nThe Tester\'s hand-off:\n%s\n' % tester) if tester else '', HANDOFF_READ, check, diff,
+                        ('\n\n' + note) if note else '', REVIEW_SHAPE))
         return ('Milestone: %s\n%s\nAcceptance criteria:\n%s\n\nThe Developer says:\n%s\n\nCheck command result:\n%s\n\n'
-                'The staged diff for this milestone:\n```diff\n%s\n```%s\n\nReview it. JSON shape: {"verdict": "approve" | '
-                '"changes", "summary": str, "issues": [{"severity": "high" | "medium" | "low", "file": str, "note": str}], '
-                '"commit_message": "conventional commit subject in English, imperative mood, at most 72 characters '
-                'including the type, e.g. feat(parser): add table support", "commit_body": "2-5 short lines in English: '
-                'what changed and why"}' % (
+                'The staged diff for this milestone:\n```diff\n%s\n```%s\n\nReview it. %s' % (
                     m['title'], m['goal'], '\n'.join('- ' + a for a in m['acceptance']) + carried_findings(crew, m),
-                    dev_summary, check, diff, ('\n\n' + note) if note else ''))
+                    dev_summary, check, diff, ('\n\n' + note) if note else '', REVIEW_SHAPE))
 
     def replan_task(self, crew, m, outcome):
         remaining = [x for x in crew['plan']['milestones'] if x['status'] == 'pending']
@@ -2764,6 +2891,8 @@ class Crews:
         elif step == 'replan':
             outcome = 'committed %s after %d attempt(s). Developer: %s' % (
                 m.get('commit') or '(no commit)', m['attempts'] + 1, server.clip(m.get('dev_summary', ''), 600))
+            if (m.get('handoff') or {}).get('unverified'):
+                outcome += '\nThe Developer did not verify: ' + m['handoff']['unverified']
             self.ask(crew, 'planner', 'replan', self.replan_task(crew, m, outcome))
 
     def run_background(self, crew, name, fn, m):
@@ -2813,8 +2942,13 @@ class Crews:
         m['log'].append({'ts': now_ms(), 'who': 'developer', 'result': 'done', 'text': m['dev_summary'], 'files': files})
         crew['feedback'] = None
         crew['step'] = next_step(crew, 'develop')
-        self.say(crew, 'developer', '%s%s' % (summary or 'Done.', ('\n\nFiles: ' + ', '.join(files)) if files else ''),
-                 kind='handoff', to=step_role(crew['step']), milestone=m['id'])
+        m.pop('tested', None)               # the Tester's note was about the previous attempt
+        if structured(crew):
+            m['handoff'], m['dev_files'] = read_handoff(data, len(m['acceptance'])), files
+            text = handoff_board(m, summary, files)
+        else:
+            text = '%s%s' % (summary or 'Done.', ('\n\nFiles: ' + ', '.join(files)) if files else '')
+        self.say(crew, 'developer', text, kind='handoff', to=step_role(crew['step']), milestone=m['id'])
 
     def on_test(self, crew, data, raw):
         m = crew['plan']['milestones'][crew['current']]
@@ -2825,8 +2959,14 @@ class Crews:
             return
         m['log'].append({'ts': now_ms(), 'who': 'tester', 'result': 'pass', 'text': str(data.get('summary') or '')})
         crew['step'] = next_step(crew, 'test')
-        self.say(crew, 'tester', 'Tests pass. %s' % (data.get('summary') or ''), kind='handoff', to=step_role(crew['step']),
-                 milestone=m['id'])
+        text = 'Tests pass. %s' % (data.get('summary') or '')
+        if structured(crew):
+            m['tested'] = read_tested(data)
+            if m['tested']:
+                m['tested']['summary'] = server.clip(str(data.get('summary') or '').strip(), 1500)
+                text += ''.join(['\nAdded: ' + '; '.join(m['tested']['added']) if m['tested']['added'] else '',
+                                 '\nNot run: ' + m['tested']['not_run'] if m['tested']['not_run'] else ''])
+        self.say(crew, 'tester', text, kind='handoff', to=step_role(crew['step']), milestone=m['id'])
 
     def on_extra(self, crew, data, raw):
         m = crew['plan']['milestones'][crew['current']]

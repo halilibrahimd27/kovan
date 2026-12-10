@@ -195,7 +195,7 @@ class CrewFlowTests(CrewTestCase):
         texts = [b['text'] for b in c['board']]
         self.assertEqual(texts[0], 'Build a tiny thing.')                         # your own words are never rewritten
         for line in ('Ekip ' + self.work + ' içinde kuruldu. Önce Planlayıcı başlıyor.', 'Planlayıcı katıldı (yeni bir Claude Code oturumu).',
-                     'Kilometre taşı 1/1: **Step 1**', 'Adım 1 yazıldı.\n\nDosyalar: a.py', 'Değişiklik istendi. Test eksik.'):
+                     'Kilometre taşı 1/1: **Step 1**', 'Adım 1 yazıldı.\nKanıt: 0/1 ölçüt\nDosyalar: a.py', 'Değişiklik istendi. Test eksik.'):
             self.assertIn(line, texts)
         self.assertTrue(any(t.startswith('Denetim geçti (`') for t in texts), texts)
         self.assertTrue(any(t.startswith('Sana taşıyorum: “Step 1” 1 denemede geçmedi.') for t in texts), texts)
@@ -879,6 +879,85 @@ class SwarmTests(unittest.TestCase):
         with self.assertRaises(server.KovanError) as e:
             s.projects()
         self.assertIn('not reachable', str(e.exception))
+
+
+class HandoffTests(CrewTestCase):
+    """The structured hand-off: evidence per acceptance criterion travels from the Developer to the Tester and the
+    Reviewer; crews created before the option keep their free-prose prompts byte for byte."""
+    PLAN = {'summary': 'One step.', 'stack': 'Python', 'check_command': 'python3 -m pytest -q',
+            'milestones': [{'title': 'Parser', 'goal': 'Parse tables.', 'acceptance': ['tables parse', 'bad input is rejected']}]}
+
+    def to_developer(self, c):
+        self.drive(c, self.waiting_on(c, 'planner'))
+        self.role(c, 'planner').reply(fenced(self.PLAN))
+        self.drive(c, self.waiting_on(c, 'developer'))
+        return self.role(c, 'developer')
+
+    def test_new_crews_hand_over_evidence_and_the_next_roles_check_it(self):
+        c = self.new(tester=True)
+        self.assertTrue(c['options']['handoff'])
+        dev = self.to_developer(c)
+        self.assertIn('"criteria": [{"n"', dev.sent[-1])
+        dev.reply(fenced({'status': 'done', 'summary': 'Tables parse now.', 'files': ['parser.py'],
+                          'criteria': [{'n': 1, 'evidence': 'tests/test_parser.py::test_table'}, {'n': 7, 'evidence': 'x'},
+                                       'junk', {'n': 1, 'evidence': 'a second claim is ignored'}],
+                          'ran': [{'command': 'make ci', 'exit': 0, 'result': '12 tests'}, {'command': ''}],
+                          'unverified': 'make e2e', 'look_first': 'parser.py:40 the escape handling'}))
+        self.drive(c, self.waiting_on(c, 'tester'))
+        m = c['plan']['milestones'][0]
+        self.assertEqual(m['handoff']['criteria'], [{'n': 1, 'evidence': 'tests/test_parser.py::test_table'}])
+        self.assertEqual(m['handoff']['ran'], [{'command': 'make ci', 'exit': 0, 'result': '12 tests'}])
+        board = [b['text'] for b in c['board'] if b['kind'] == 'handoff'][-1]
+        self.assertEqual(board, 'Tables parse now.\nEvidence: 1/2 criteria\nRan: `make ci` → exit 0 (12 tests)\n'
+                                'Not verified: make e2e\nFiles: parser.py')
+        task = self.role(c, 'tester').sent[-1]
+        for part in ('1. tables parse — tests/test_parser.py::test_table', '2. bad input is rejected — NO EVIDENCE GIVEN',
+                     'Not verified: make e2e', 'Look first: parser.py:40', crew.HANDOFF_READ, '"added": ['):
+            self.assertIn(part, task)
+        self.role(c, 'tester').reply(fenced({'status': 'pass', 'summary': 'Covered criterion 2.',
+                                             'added': ['tests/test_parser.py::test_bad_input'],
+                                             'ran': [{'command': 'make ci', 'exit': '0', 'result': '13 tests'}],
+                                             'not_run': 'make e2e'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        review = self.role(c, 'reviewer').sent[-1]
+        for part in ("The Tester's hand-off:\nCovered criterion 2.\nAdded: tests/test_parser.py::test_bad_input",
+                     'Ran: `make ci` → exit 0 (13 tests)', 'Not run: make e2e', '2. bad input is rejected — NO EVIDENCE GIVEN',
+                     crew.HANDOFF_READ, '"commit_message"'):
+            self.assertIn(part, review)
+
+    def test_a_crew_from_before_keeps_its_prompts(self):
+        c = self.new(tester=True)
+        del c['options']['handoff']                       # as a crew saved by an earlier kovan
+        dev = self.to_developer(c)
+        self.assertIn('JSON shape: {"status": "done" | "blocked", "summary": "what you changed and why", "files": [str], '
+                      '"blocker": "only if blocked: what you need from a human"}', dev.sent[-1])
+        dev.reply(fenced({'status': 'done', 'summary': 'Tables parse now.', 'files': ['parser.py'],
+                          'criteria': [{'n': 1, 'evidence': 'ignored'}]}))
+        self.drive(c, self.waiting_on(c, 'tester'))
+        m = c['plan']['milestones'][0]
+        self.assertNotIn('handoff', m)
+        self.assertEqual([b['text'] for b in c['board'] if b['kind'] == 'handoff'][-1], 'Tables parse now.\n\nFiles: parser.py')
+        self.assertIn('The Developer says:\nTables parse now.', self.role(c, 'tester').sent[-1])
+        self.role(c, 'tester').reply(fenced({'status': 'pass', 'summary': 'Fine.'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        review = self.role(c, 'reviewer').sent[-1]
+        self.assertNotIn('hand-off', review)
+        self.assertIn('\n\nReview it. JSON shape: {"verdict": "approve" | "changes", "summary": str, "issues": '
+                      '[{"severity": "high" | "medium" | "low", "file": str, "note": str}], "commit_message": "conventional '
+                      'commit subject in English, imperative mood, at most 72 characters including the type, e.g. '
+                      'feat(parser): add table support", "commit_body": "2-5 short lines in English: what changed and why"}',
+                      review)
+        self.assertIn('handoff', crew.EDITABLE_OPTIONS)
+
+    def test_the_hand_off_reader_keeps_only_what_it_can_use(self):
+        self.assertIsNone(crew.read_handoff({'summary': 'x'}, 2))
+        self.assertIsNone(crew.read_handoff({'criteria': 'all', 'ran': {'command': 'x'}}, 2))
+        h = crew.read_handoff({'criteria': [{'n': '2', 'evidence': ' t '}, {'n': 0, 'evidence': 'y'}],
+                               'ran': [{'command': 'pytest', 'exit': 'oops'}]}, 2)
+        self.assertEqual(h['criteria'], [{'n': 2, 'evidence': 't'}])
+        self.assertEqual(h['ran'], [{'command': 'pytest', 'exit': None, 'result': ''}])
+        self.assertEqual(crew.runs_text(h['ran']), '`pytest` → exit ?')
+        self.assertEqual(crew.handoff_text({'dev_summary': 'plain'}), 'plain')
 
 
 if __name__ == '__main__':

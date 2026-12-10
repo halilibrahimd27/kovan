@@ -381,6 +381,21 @@ role is told so inside its turn, with the size of the context it is resending (*
 request what it still needs together. After a reminder the next waits twenty requests; subagent lines are not
 counted, and the hook prints nothing on any error. Compare the crew's `trips` before and after to see whether it pays.
 
+### Structured hand-off
+
+A role that takes over from another used to get its free prose (*"make ci passes, PolicyTest covers the criteria…"*)
+and then re-explore the project to check it. With **Structured hand-off** (`handoff`, on for new crews; crews created
+before 0.20 keep free prose until you switch it on in the lean settings, so their measurements stay comparable) the
+Developer ends its turn with a short schemed note: the evidence for each acceptance criterion by number (the test or
+`file:line` that shows it), the commands it ran with their exit codes, what it did not run or could not prove, and
+the change a reviewer should read first. The Tester gets every criterion with its evidence (or *NO EVIDENCE GIVEN*),
+adds tests where the hand-off leaves a criterion unproven and hands over the tests it added, what it ran and what it
+did not; the Reviewer gets both notes. Both are asked to check each pointer where it points instead of re-exploring;
+a criterion without evidence, or evidence that does not hold, is what they report. Gates and build roles read the same
+note, and the Planner hears what the Developer did not verify. In the boardroom the hand-off is one short block
+(*Evidence: 2/3 criteria · Ran: `make ci` → exit 0*); on the crew page each acceptance criterion shows its evidence.
+Compare the Tester's and the Reviewer's `trips` in the trace before and after to see what it saves.
+
 ### One goal after another
 
 With *the advisor approves* and **Next goal by the advisor** on, a crew does not stop when its goal is done: the

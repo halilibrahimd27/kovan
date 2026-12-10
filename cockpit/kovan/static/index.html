@@ -546,7 +546,7 @@ dialog.palette{padding:0;width:min(640px,94vw);top:12vh;margin-top:0;overflow:hi
 .ms>li.skipped{opacity:.55}
 .ms .g{font-size:13px;margin-top:2px}
 .ms details{margin-top:4px;font-size:12.5px;color:var(--muted)}.ms details summary{cursor:pointer;color:var(--faint)}
-.ms details ul{margin:4px 0;padding-left:18px}.ms .lg{list-style:none;padding-left:0;border-top:1px dashed var(--line);padding-top:4px}
+.ms details ul{margin:4px 0;padding-left:18px}.ms .hoev{font-size:12px;color:var(--faint);margin:1px 0 3px}.ms .hoev.none{color:var(--wait)}.ms .hoev-more{font-size:12px;color:var(--muted);margin:2px 0 4px;display:flex;flex-direction:column;gap:2px}.ms .lg{list-style:none;padding-left:0;border-top:1px dashed var(--line);padding-top:4px}
 .ms-r{display:flex;flex-direction:column;gap:4px;align-items:flex-end;font-size:11.5px}
 .ck{font-weight:600}.ck.ok{color:var(--busy)}.ck.bad{color:var(--red)}
 .pipe{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-top:6px}
@@ -865,7 +865,9 @@ const TR={
   'Context ceiling':'Bağlam tavanı','Claude Code default':'Claude Code varsayılanı','a role’s context is summarised at this size':'bir rolün bağlamı bu boyutta özetlenir',
   'The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)':'Kâşif her kilometre taşından önce Geliştiriciye özet hazırlar (projeyi daha ucuz bir model okur; Geliştirici ona arama da yaptırabilir)',
   'Scout model':'Kâşif modeli','Scout':'Kâşif','brief':'taş özeti','reads the project and briefs the Developer (cheaper model)':'projeyi okur, Geliştiriciye özet hazırlar (daha ucuz model)',
-  'Remind a role inside its turn when it reads one thing per request (every request sends its whole context again)':'Bir rol her istekte tek şey okuyorsa turun içinde hatırlat (her istek bütün bağlamı yeniden gönderir)','batching reminder':'toplu okuma hatırlatması',
+  'Remind a role inside its turn when it reads one thing per request (every request sends its whole context again)':'Bir rol her istekte tek şey okuyorsa turun içinde hatırlat (her istek bütün bağlamı yeniden gönderir)','batching reminder':'toplu okuma hatırlatması','structured hand-off':'yapılandırılmış devir',
+  'Structured hand-off: the Developer gives evidence for every acceptance criterion, the Tester and the Reviewer check it instead of re-exploring':'Yapılandırılmış devir: Geliştirici her kabul ölçütü için kanıt verir, Testçi ve İnceleyici projeyi baştan keşfetmek yerine bu kanıtı denetler',
+  'no evidence given':'kanıt verilmedi','Ran':'Çalıştırılan','Not verified':'Doğrulanmayan','Look first':'Önce bakılacak',
   'Estimated cost':'Tahmini bütçe','Budget':'Bütçe','weekly-limit points for this goal; empty = none':'bu hedef için haftalık limit puanı; boş = sınırsız','The goal reached its budget':'Hedef bütçesini doldurdu',
   'Context ceiling and scout':'Bağlam tavanı ve kâşif','before every milestone':'her kilometre taşından önce','off':'kapalı','summarised at':'şu boyutta özetlenir:',
   'always ask you, even when allowed above; with Trusted they are refused':'yukarıda izinli olsa bile sana sorulur; Güvenilir kipte reddedilir',
@@ -1118,7 +1120,7 @@ const TR_RX=[
   [/^started subagent: (.*)$/,'alt ajan başlattı: $1'],[/^web search: (.*)$/,'web araması: $1'],[/^fetched (.+)$/,'getirdi: $1'],[/^skill: (.*)$/,'beceri: $1'],
   [/^asked you a question$/,'sana bir soru sordu'],[/^asked to approve a plan$/,'plan onayı istedi'],[/^preparing (.+)…$/,'$1 hazırlanıyor…'],
   [/^(\d+) tool calls?$/,'$1 araç çağrısı'],[/^⚙ (\d+) background tasks?$/,'⚙ $1 arka plan görevi'],
-  [/^(Working|Idle|Waiting|Starting|Your turn|Needs your answer) in VS Code$/,(m,a)=>TR[a]+' · VS Code’da'],[/^(Working|Idle|Waiting|Starting|Your turn|Needs your answer) elsewhere$/,(m,a)=>TR[a]+' · başka yerde'],[/^(\d+) acceptance criteria( · history)?$/,(m,n,h)=>n+' kabul ölçütü'+(h?' · geçmiş':'')],[/^✎ (\d+) files?$/,'✎ $1 dosya'],[/^⚠ (\d+) failed$/,'⚠ $1 başarısız'],
+  [/^(Working|Idle|Waiting|Starting|Your turn|Needs your answer) in VS Code$/,(m,a)=>TR[a]+' · VS Code’da'],[/^(Working|Idle|Waiting|Starting|Your turn|Needs your answer) elsewhere$/,(m,a)=>TR[a]+' · başka yerde'],[/^(\d+) acceptance criteria(?: · evidence (\d+\/\d+))?( · history)?$/,(m,n,e,h)=>n+' kabul ölçütü'+(e?' · kanıt '+e:'')+(h?' · geçmiş':'')],[/^✎ (\d+) files?$/,'✎ $1 dosya'],[/^⚠ (\d+) failed$/,'⚠ $1 başarısız'],
   // swarm project states
   [/^(queued|planning|awaiting approval|building|replanning|integration|done|blocked|killed)( · .*)?$/,(m,st,rest)=>({queued:'sırada',planning:'planlanıyor','awaiting approval':'onay bekliyor',building:'inşa ediliyor',replanning:'yeniden planlanıyor',integration:'entegrasyon',done:'bitti',blocked:'takıldı',killed:'durduruldu'}[st])+(rest||'')],[/^Stack: (.*)$/,'Teknoloji: $1'],[/^Novelty: (.*)$/,'Yenilik: $1'],
 ];
@@ -1961,12 +1963,17 @@ function crewCard(c){const p=c.progress||{},cls=(PHASE[c.phase]||[])[1]||'';cons
     (c.git&&c.git.unpushed?'<div class="why" style="color:var(--red)">⚠ '+esc(tt(c.git.unpushed+' milestone'+(c.git.unpushed===1?'':'s')+' not pushed'))+'</div>':'')+
     (c.last?'<div class="block"><div class="bh"><span class="label">'+esc(roleName(c.last.speaker))+(c.last.to?' → '+esc(roleName(c.last.to)):'')+'</span>'+relSpan(c.last.ts)+'</div><p class="clamp c2 no-i18n">'+esc(plain(c.last.text))+'</p></div>':'')+
     '<footer><span>'+esc(c.dir)+'</span><span><b>'+Object.keys(c.roles||{}).length+'</b> role sessions</span>'+(c.notes_waiting?'<span>'+plural(c.notes_waiting,'waiting note')+'</span>':'')+'<button class="link" data-room="crew:'+c.id+'">Boardroom →</button></footer></article>';}
+function handoffView(m){const h=m.handoff;if(!h)return null;const by={};(h.criteria||[]).forEach(x=>{by[x.n]=x.evidence;});
+  const more=[(h.ran||[]).length?'<b>'+esc(tt('Ran'))+'</b> '+h.ran.map(r=>'<code>'+esc(r.command)+'</code> → '+esc(r.exit==null?'?':String(r.exit))+(r.result?' ('+esc(r.result)+')':'')).join('; '):'',
+    h.unverified?'<b>'+esc(tt('Not verified'))+'</b> '+esc(h.unverified):'',h.look_first?'<b>'+esc(tt('Look first'))+'</b> '+esc(h.look_first):''].filter(Boolean).map(x=>'<div>'+x+'</div>').join('');
+  return {by,n:Object.keys(by).length,more};}
 function msHTML(m,i,c,d){const cur=i===d.current&&c.phase!=='done';const st=m.status==='done'?'✓':m.status==='failed'?'!':m.status==='skipped'?'–':String(i+1);
   let pipe='';if(m.status==='active'||(cur&&['building','blocked','paused','milestone_review'].includes(c.phase))){const steps=crewSteps(c);const at=steps.findIndex(s=>s[0]===(d.step||'develop'));
     pipe='<div class="pipe">'+steps.map((s,j)=>'<span class="'+(j<at?'done':j===at?'now':'')+'">'+s[1]+'</span>').join('<i>›</i>')+(m.attempts?'<em>attempt '+(m.attempts+1)+' of '+c.options.max_attempts+'</em>':'')+'</div>';}
+  const ev=handoffView(m);
   const lg=(m.log||[]).slice(-4).map(x=>'<li><b>'+esc(roleName(x.who))+'</b> '+esc(x.result)+(x.text?' — '+esc(clip1(plain(x.text),180)):'')+'</li>').join('');
   return '<li class="'+esc(m.status)+(cur?' cur':'')+'"><span class="st">'+st+'</span><div><b class="no-i18n">'+esc(m.title)+'</b>'+(m.goal?'<div class="muted g no-i18n">'+inl(m.goal)+'</div>':'')+pipe+
-    (m.acceptance&&m.acceptance.length?'<details data-k="acc-'+m.id+'"'+(S.open.has('acc-'+m.id)?' open':'')+'><summary>'+m.acceptance.length+' acceptance criteria'+(lg?' · history':'')+'</summary><ul class="no-i18n">'+m.acceptance.map(a=>'<li>'+inl(a)+'</li>').join('')+'</ul>'+(lg?'<ul class="lg no-i18n">'+lg+'</ul>':'')+'</details>':'')+
+    (m.acceptance&&m.acceptance.length?'<details data-k="acc-'+m.id+'"'+(S.open.has('acc-'+m.id)?' open':'')+'><summary>'+m.acceptance.length+' acceptance criteria'+(ev?' · evidence '+ev.n+'/'+m.acceptance.length:'')+(lg?' · history':'')+'</summary><ul class="no-i18n">'+m.acceptance.map((a,j)=>'<li>'+inl(a)+(ev?'<div class="hoev'+(ev.by[j+1]?'':' none')+'">'+(ev.by[j+1]?'↳ '+inl(ev.by[j+1]):esc(tt('no evidence given')))+'</div>':'')+'</li>').join('')+'</ul>'+(ev&&ev.more?'<div class="hoev-more no-i18n">'+ev.more+'</div>':'')+(lg?'<ul class="lg no-i18n">'+lg+'</ul>':'')+'</details>':'')+
     '</div><span class="ms-r">'+(m.usage&&m.usage.turns?'<span class="ms-u" title="'+esc(tt('Tokens this milestone: output · weekly usage window'))+'">'+tok(m.usage.out)+(LANG==='tr'?' çıktı':' out')+(m.usage.five_used!=null?' · '+(LANG==='tr'?'5 sa %':'5h ')+m.usage.five_used+(LANG==='tr'?'':'%'):'')+(m.usage.week_to!=null&&m.usage.week_from!=null?' · '+(LANG==='tr'?'hafta +%':'week +')+(m.usage.week_to-m.usage.week_from)+(LANG==='tr'?'':'%'):'')+'</span>':'')+Object.keys(m.findings||{}).map(k=>{const f=m.findings[k]||[];return '<span class="ck '+(f.length?'warn':'ok')+'" title="'+esc(f.map(x=>'['+x.severity+'] '+(x.file?x.file+': ':'')+x.note).join('\n'))+'">'+esc(roleName(k))+(f.length?' · '+f.length+' '+tt(f.length===1?'finding':'findings'):' ✓')+'</span>';}).join('')+(m.commit?'<code title="Commit">'+esc(m.commit)+'</code>':'')+evidenceHTML(m,i,c,d)+(m.check?'<span class="ck '+(m.check.code===0?'ok':'bad')+'" title="Check command">'+(m.check.code===0?'check ✓':'check ✗')+'</span>':'')+(m.ci?'<span class="ck '+({green:'ok',red:'bad'}[m.ci.state]||'warn')+'" title="'+esc(m.ci.summary||'')+'">'+({green:'CI ✓',red:'CI ✗'}[m.ci.state]||'CI ?')+'</span>':'')+'</span></li>';}
 function renderCrews(){
   const el=$('#crews');const crews=(S.d&&S.d.crews)||[];
@@ -2019,7 +2026,7 @@ function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows
   const roles=Object.keys(Object.assign({},m,ef));if(roles.length)rows.push(['Models',roles.map(k=>esc(roleName(k))+': <code>'+esc([m[k]||tt('default'),ef[k]].filter(Boolean).join(' · '))+'</code>').join('<br>'),1]);
   rows.push(['Fresh sessions',o.fresh?'every milestone':'no']);
   const cwv=o.context_window==null?200000:o.context_window;
-  rows.push(['Context ceiling and scout',(cwv?tt('summarised at')+' '+Math.round(cwv/1000)+'k':tt('Claude Code default'))+' · '+tt('Scout')+': '+(o.scout===false?tt('off'):(o.scout_model||'sonnet')+', '+tt('before every milestone'))+(o.batch_nudge?' · '+tt('batching reminder'):'')]);
+  rows.push(['Context ceiling and scout',(cwv?tt('summarised at')+' '+Math.round(cwv/1000)+'k':tt('Claude Code default'))+' · '+tt('Scout')+': '+(o.scout===false?tt('off'):(o.scout_model||'sonnet')+', '+tt('before every milestone'))+(o.batch_nudge?' · '+tt('batching reminder'):'')+(o.handoff?' · '+tt('structured hand-off'):'')]);
   if(o.hours)rows.push(['Working hours',o.hours.days.map(d=>tt(DAYS[d][1])).join(' ')+' '+o.hours.start+'–'+o.hours.end]);
   rows.push(['Weekly pause','at '+(o.weekly_pause||95)+'% of the 7-day window']);
   if(c.budget)rows.push(['Budget',budgetText(c.budget)]);
@@ -2160,7 +2167,8 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
   out+='<div class="row3"><label>Context ceiling <small>a role’s context is summarised at this size</small><select name="context_window">'+[[0,tt('Claude Code default')],[150000,'150k'],[200000,'200k'],[300000,'300k'],[500000,'500k']].map(([v,l])=>'<option value="'+v+'"'+(cw===v?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select></label>'+
     '<label>Scout model'+'<input name="scout_model" list="model-list" value="'+esc(o.scout_model||'sonnet')+'" autocomplete="off" spellcheck="false"></label></div>'+
     '<div class="toggles"><label class="opt"><input type="checkbox" name="scout"'+(o.scout!==false?' checked':'')+'> The scout briefs the Developer before every milestone (a cheaper model reads the project; the Developer can also ask it to search)</label>'+
-    '<label class="opt"><input type="checkbox" name="batch_nudge"'+(o.batch_nudge?' checked':'')+'> Remind a role inside its turn when it reads one thing per request (every request sends its whole context again)</label></div>';
+    '<label class="opt"><input type="checkbox" name="batch_nudge"'+(o.batch_nudge?' checked':'')+'> Remind a role inside its turn when it reads one thing per request (every request sends its whole context again)</label>'+
+    '<label class="opt"><input type="checkbox" name="handoff"'+((create?o.handoff!==false:!!o.handoff)?' checked':'')+'> Structured hand-off: the Developer gives evidence for every acceptance criterion, the Tester and the Reviewer check it instead of re-exploring</label></div>';
   out+='<label class="opt"><input type="checkbox" name="h_on"'+(h?' checked':'')+'> Work only during working hours</label><div class="days">'+DAYS.map(([d,l])=>'<label><input type="checkbox" name="h_day" value="'+d+'"'+((h?h.days:[0,1,2,3,4]).includes(d)?' checked':'')+'>'+esc(tt(l))+'</label>').join('')+
     '<input name="h_start" type="time" value="'+esc(h?h.start:'09:00')+'" style="width:auto"><span>–</span><input name="h_end" type="time" value="'+esc(h?h.end:'17:00')+'" style="width:auto"></div><small class="muted">At the end of the working hours a running turn stops; the crew goes on where it stopped at the next start.</small>'+
     '<div class="toggles"><label class="opt"><input type="checkbox" name="report"'+(o.report!==false?' checked':'')+'> A report when each shift ends: what was done, commits and the branch link, usage (board and notifications)</label></div>';
@@ -2186,7 +2194,7 @@ function c_scheduled(o){return o&&o.start_at&&o.start_at>Date.now();}
 function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts={};
   f.querySelectorAll('[name^="m_"]').forEach(i=>{if(i.value.trim())models[i.name.slice(2)]=i.value.trim();});
   f.querySelectorAll('[name^="e_"]').forEach(i=>{if(i.value)efforts[i.name.slice(2)]=i.value;});
-  Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,batch_nudge:E('batch_nudge').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,budget:+E('budget').value||0,
+  Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,batch_nudge:E('batch_nudge').checked,handoff:E('handoff').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,budget:+E('budget').value||0,
     hours:E('h_on').checked?{days:[...f.querySelectorAll('[name=h_day]:checked')].map(x=>+x.value),start:E('h_start').value,end:E('h_end').value}:null,
     allow:E('allow').value,deny:E('deny').value,push_command:E('push_command').value.trim(),request_command:E('request_command').value.trim(),commit_trailer:E('commit_trailer').value.trim(),idle_command:E('idle_command').value.trim(),
     scan_command:E('scan_command').value.trim(),report:E('report').checked});

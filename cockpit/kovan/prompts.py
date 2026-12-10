@@ -35,6 +35,24 @@ CONTINUE = ('The crew paused at the usage limit and resumes now. Continue the sa
             '(your earlier changes are in the files), then end with the JSON object asked for.')
 
 
+# The structured hand-off (crew option ``handoff``): the Developer and the Tester end their turn with a short, schemed
+# note instead of free prose, and the next roles check its pointers instead of re-exploring the project.
+HANDOFF_DEVELOP = (
+    'Implement the milestone. Your reply is the hand-off the Tester and the Reviewer start from, so make it checkable. '
+    'JSON shape: {"status": "done" | "blocked", "summary": "what you changed and why, at most 3 sentences", '
+    '"files": [str], "criteria": [{"n": the acceptance criterion\'s number, "evidence": "the test name or file:line '
+    'that shows it is met"}], "ran": [{"command": str, "exit": int, "result": "one line, e.g. 278 tests passed"}], '
+    '"unverified": "what you did not run or could not prove, empty if nothing", "look_first": "the risky or subtle '
+    'change a reviewer should read first, empty if none", "blocker": "only if blocked: what you need from a human"}')
+HANDOFF_TEST = (
+    'Add or strengthen tests for every criterion the hand-off leaves unproven and run them. JSON shape: {"status": '
+    '"pass" | "fail", "summary": "at most 3 sentences", "added": ["test you added or strengthened, with its file"], '
+    '"ran": [{"command": str, "exit": int, "result": "one line"}], "not_run": "what you did not run, empty if '
+    'nothing", "failures": "concrete reproduction if anything fails"}')
+HANDOFF_READ = ('The hand-off above points to its evidence. Check each pointer where it points instead of re-exploring '
+                'the project; a criterion without evidence, or evidence that does not hold, is what you report.')
+
+
 LANGUAGE_NOTE = {'tr': '\n\nWrite all prose — summaries, explanations, plans, reviews, questions — in Turkish. Keep code, '
                        'identifiers, file names, commands, JSON keys and commit messages in English.'}
 
@@ -171,7 +189,7 @@ STAGE_RULES = {
 
 def _digest():
     texts = [ECONOMY, SCAN_NOTE, SCOUT_AGENT_PROMPT, SCOUT_NOTE, CONTINUE, LANGUAGE_NOTE, CONTRACT, CHARTERS,
-             ROLE_PRESETS, TEMPLATES, STAGE_RULES]
+             ROLE_PRESETS, TEMPLATES, STAGE_RULES, HANDOFF_DEVELOP, HANDOFF_TEST, HANDOFF_READ]
     return hashlib.sha256(json.dumps(texts, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()[:12]
 
 

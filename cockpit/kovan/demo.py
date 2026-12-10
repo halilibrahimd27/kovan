@@ -427,6 +427,14 @@ def crew_milestones(now, m):
             ms['ci'] = {'state': 'green', 'summary': 'passed: test (3.9), test (3.13)', 'sha': ms['commit']}
             ms['findings'] = {'security': [{'severity': 'low', 'file': 'parse.py', 'line': 88, 'fix': '',
                                             'note': 'very long lines are split with one regex per cell'}] if i == 0 else []}
+        if i in (1, 2):                 # the structured hand-off: evidence per acceptance criterion
+            ms['handoff'] = {'criteria': [{'n': 1, 'evidence': 'tests/test_align.py::test_wide_characters'},
+                                          {'n': 2, 'evidence': 'align.py:41 keeps the marker row; test_markers_survive'}]
+                             if i == 1 else [{'n': 1, 'evidence': 'tests/test_cli.py::test_check_is_silent'},
+                                             {'n': 2, 'evidence': 'pyproject.toml has no dependencies'}],
+                             'ran': [{'command': 'python3 -m pytest -q', 'exit': 0, 'result': '%d passed' % (14 + 5 * (i - 1))}],
+                             'unverified': '' if i == 1 else 'stdin on Windows; the exit codes are not in the README yet',
+                             'look_first': '' if i == 1 else 'cli.py:57 where --check writes to stderr instead of stdout'}
         if i == 2:
             ms['log'] = [{'ts': now - 6 * m, 'who': 'reviewer', 'result': 'rejected',
                           'text': '--check prints the diff to stdout; it must stay silent for hooks.'}]

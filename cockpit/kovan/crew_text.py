@@ -14,7 +14,7 @@ OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar',
              'max_attempts': 'deneme sayısı', 'milestone_approval': 'kilometre taşı onayı', 'policy': 'izinler',
              'push_command': 'push komutu', 'request_command': 'istek komutu', 'auto_next': 'sıradaki hedef', 'trace': 'izleme kaydı', 'commit_trailer': 'commit imzası', 'advisor': 'danışman', 'start_at': 'başlama saati',
              'replan': 'yeniden planlama', 'approver': 'plan onayı', 'context_window': 'bağlam tavanı', 'scout': 'kâşif',
-             'scout_model': 'kâşif modeli', 'batch_nudge': 'toplu okuma hatırlatması'}
+             'scout_model': 'kâşif modeli', 'batch_nudge': 'toplu okuma hatırlatması', 'handoff': 'yapılandırılmış devir'}
 
 
 def _role(m, group=1):
@@ -109,6 +109,9 @@ TR_LINES = [
      r'Sana taşıyorum: “\1” \2 denemede geçmedi. Yeniden dene (istersen bir ipucuyla), geç ya da durdur.'),
     (r'^Back to the Developer \(attempt (\d+)/(\d+)\)\.$', r'Geliştiriciye geri (deneme \1/\2).'),
     (r'^I am blocked: ', 'Takıldım: '), (r'(?m)^Files: ', 'Dosyalar: '), (r'^Done\.$', 'Tamam.'),
+    (r'(?m)^Evidence: (\d+)/(\d+) criteria$', r'Kanıt: \1/\2 ölçüt'), (r'(?m)^Ran: ', 'Çalıştırılan: '),
+    (r'` → exit (\d+|\?)', r'` → çıkış \1'), (r'(?m)^Not verified: ', 'Doğrulanmayan: '),
+    (r'(?m)^Added: ', 'Eklenen testler: '), (r'(?m)^Not run: ', 'Çalıştırılmayan: '),
     (r'^Tests fail: ', 'Testler başarısız: '), (r'^Tests pass\. ?', 'Testler geçti. '),
     (r'^Check failed \(`(.+)`, exit (\d+)\):', r'Denetim başarısız (`\1`, çıkış kodu \2):'),
     (r'^Check passed \(`(.+)`, (\d+)s\)\.$', r'Denetim geçti (`\1`, \2 sn).'),
