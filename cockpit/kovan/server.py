@@ -2034,7 +2034,7 @@ class Handler(BaseHTTPRequestHandler):
             return CREWS.note(str(b.get('id') or '')[:40], b.get('text'), str(role) if role else None,
                               str(milestone)[:40] if milestone not in (None, '') else None)
         if path == '/api/crew/note/cancel':
-            return CREWS.cancel_note(str(b.get('id') or '')[:40], b.get('ts'))
+            return CREWS.cancel_note(str(b.get('id') or '')[:40], b.get('ts'), b.get('index'))
         if path == '/api/swarm/command':
             return self.swarm().command(str(b.get('intent') or ''), b.get('project'), b.get('text'), b.get('role'))
         return None

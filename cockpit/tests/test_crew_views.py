@@ -129,12 +129,13 @@ class NoteCancelTests(CrewTestCase):
         c = self.building()
         self.crews.note(c['id'], 'Keep the README short.', role='reviewer')
         self.crews.note(c['id'], 'Check the second step twice.', role='developer', milestone=2)
+        c['notes'][0]['ts'], c['notes'][1]['ts'] = 1000, 2000     # the same millisecond has its own test
         d = self.crews.detail(c)
         self.assertEqual([(n['text'], n['role'], n['when'], n['number']) for n in d['pending_notes']], [
             ('Keep the README short.', 'reviewer', 'next', 1), ('Check the second step twice.', 'developer', 'milestone', 2)])
         self.assertEqual(self.crews.summary(c)['notes_waiting'], 2)
-        ts = d['pending_notes'][1]['ts']
-        self.assertEqual(self.crews.cancel_note(c['id'], ts), {'ok': True})
+        ts, index = d['pending_notes'][1]['ts'], d['pending_notes'][1]['index']
+        self.assertEqual(self.crews.cancel_note(c['id'], ts, index), {'ok': True})
         self.assertEqual([n['text'] for n in self.crews.detail(c)['pending_notes']], ['Keep the README short.'])
         self.assertIn('Note withdrawn before it was delivered: “Check the second step twice.”', c['board'][-1]['text'])
         with self.assertRaises(server.KovanError) as e:
@@ -151,6 +152,18 @@ class NoteCancelTests(CrewTestCase):
         self.drive(c, self.waiting_on(c, 'reviewer'))
         self.assertIn('Keep the README short.', self.role(c, 'reviewer').sent[-1])
         self.assertFalse(any('second step twice' in t for s in server.MANAGER.sessions.values() for t in s.sent))
+
+    def test_two_notes_in_the_same_millisecond(self):
+        c = self.building()
+        c['notes'] = [{'ts': 5, 'text': 'first', 'role': 'reviewer', 'delivered': False},
+                      {'ts': 5, 'text': 'second', 'role': 'reviewer', 'delivered': False},
+                      {'ts': 6, 'text': 'third', 'role': 'reviewer', 'delivered': False}]
+        self.crews.cancel_note(c['id'], 5, 1)
+        self.assertEqual([n['text'] for n in c['notes']], ['first', 'third'])
+        self.crews.cancel_note(c['id'], 6, 0)                    # a place that moved: the time stamp decides
+        self.assertEqual([n['text'] for n in c['notes']], ['first'])
+        self.crews.cancel_note(c['id'], 5, True)                 # not a place
+        self.assertEqual(c['notes'], [])
 
     def test_the_turkish_board_line(self):
         c = self.building()
@@ -206,7 +219,7 @@ class NoteCancelHttpTests(CrewTestCase):
     def test_cancel_endpoint_is_guarded(self):
         c = self.new()
         self.crews.note(c['id'], 'Later, please.', role='reviewer')
-        body = {'id': c['id'], 'ts': c['notes'][0]['ts']}
+        body = {'id': c['id'], 'ts': c['notes'][0]['ts'], 'index': 0}
         self.assertEqual(self.post(body, token=False)[0], 403)
         self.assertEqual(self.post(body, origin=None)[0], 403)
         self.assertEqual(self.post(body, origin='http://evil.example')[0], 403)

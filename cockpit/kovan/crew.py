@@ -632,12 +632,12 @@ def note_schedule(crew):
     current = plan[i]['id'] if 0 <= i < len(plan) else None
     planning = not plan or crew.get('phase') in ('ideating', 'choosing', 'planning', 'plan_review')
     out = []
-    for n in crew.get('notes') or []:
+    for index, n in enumerate(crew.get('notes') or []):
         if n.get('delivered') or n.get('expired'):
             continue
         role, ms = n.get('role'), n.get('milestone')
         at = ids.index(ms) if ms in ids else (i if not ms and current else None)
-        item = {'ts': n.get('ts'), 'text': n.get('text', ''), 'role': role, 'milestone': ms,
+        item = {'ts': n.get('ts'), 'index': index, 'text': n.get('text', ''), 'role': role, 'milestone': ms,
                 'number': at + 1 if at is not None else None, 'title': plan[at]['title'] if at is not None else None}
         if ms and ms not in ids:
             when, why = 'never', 'gone'
@@ -1936,17 +1936,18 @@ class Crews:
             self.say(crew, 'you', text, kind='note', to=role, milestone=milestone)
         return {'ok': True, 'delivered': note['delivered']}
 
-    def cancel_note(self, crew_id, ts):
-        """Withdraw a note that has not reached any role yet (identified by its time stamp)."""
+    def cancel_note(self, crew_id, ts, index=None):
+        """Withdraw a note that has not reached any role yet: its time stamp, and its place in the list when two notes
+        share a millisecond (the place alone could have moved: the time stamp must match it)."""
         if isinstance(ts, bool) or not isinstance(ts, (int, float)):
             raise server.KovanError('which note? (its ts)')
         with self.lock:
             crew = self.get(crew_id)
             notes = crew.get('notes') or []
-            n = next((x for x in notes if x.get('ts') == ts and not x.get('delivered')), None)
-            if not n:
+            places = [i for i, x in enumerate(notes) if x.get('ts') == ts and not x.get('delivered')]
+            if not places:
                 raise server.KovanError('no such waiting note — it may have been delivered already', 409)
-            notes.remove(n)
+            n = notes.pop(index if type(index) is int and index in places else places[0])
             self.trace(crew, 'action', by='you', action='cancel_note', role=n.get('role'), milestone=n.get('milestone'),
                        feedback=n.get('text'))
             self.say(crew, 'you', 'Note withdrawn before it was delivered: “%s”' % server.clip(n.get('text', ''), 300),
