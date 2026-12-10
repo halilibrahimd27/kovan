@@ -126,7 +126,7 @@ class StoreTests(unittest.TestCase):
         cls.by_name = {s['name']: s for s in cls.state['sessions']}
 
     def test_sessions_places_and_statuses(self):
-        self.assertEqual(len(self.state['sessions']), 14)       # 8 team sessions + 6 crew role sessions
+        self.assertEqual(len(self.state['sessions']), 16)       # 8 team sessions + 8 crew role sessions
         self.assertEqual(self.by_name['tablefmt · Developer']['place'], 'kovan')
         self.assertEqual(self.by_name['tablefmt · Developer']['status'], 'working')
         self.assertEqual(self.by_name['API refactor']['place'], 'kovan')
@@ -228,7 +228,7 @@ class HttpTests(unittest.TestCase):
     def test_state_lists_crews_swarm_and_role_tags(self):
         status, d = self.get_json('/api/state')
         self.assertEqual(status, 200)
-        self.assertEqual({c['name'] for c in d['crews']}, {'tablefmt', 'Weekend idea'})
+        self.assertEqual({c['name'] for c in d['crews']}, {'tablefmt', 'Weekend idea', 'shopfront'})
         self.assertEqual(d['swarm']['url'], 'http://127.0.0.1:8080')
         roles = {s['name']: s['crew']['role'] for s in d['sessions'] if s.get('crew')}
         self.assertEqual(roles['tablefmt · Developer'], 'developer')

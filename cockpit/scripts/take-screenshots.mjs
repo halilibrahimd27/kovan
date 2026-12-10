@@ -20,7 +20,8 @@ mkdirSync(OUT, { recursive: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = mkdtempSync(join(tmpdir(), 'kovan-shots-'));
-const chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+// No --disable-gpu: the office is WebGL. Without a GPU Chrome falls back to SwiftShader.
+const chrome = spawn(CHROME, ['--headless=new', '--enable-unsafe-swiftshader', '--no-first-run', '--no-default-browser-check',
   '--hide-scrollbars', '--remote-debugging-port=9334', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 
 let target;
@@ -59,6 +60,14 @@ await theme('dark');
 await cmd('Page.navigate', { url: `${BASE}/#overview` });
 await until('document.readyState === "complete"');
 await js(`localStorage.setItem('kovan.lang', 'en')`);
+
+// 0. The office: every crew a team at its desks, the boss's office, the archive shelf
+await js(`localStorage.setItem('kovan.office.v1', JSON.stringify({ boss: 'Boss', cat: 'Mochi', names: {}, auto: {}, look: 'short' }))`);
+await cmd('Page.navigate', { url: 'about:blank' });
+await cmd('Page.navigate', { url: `${BASE}/office` });
+await until('document.readyState === "complete"');
+await sleep(7000);   // models load and people walk to their desks
+await shot('office.png');
 
 // 1. A kovan-driven session streaming its reply
 await open(`chat/${sid('API refactor')}`, 800);
@@ -111,6 +120,13 @@ await open('board/crew:c0dea1dea', 2500);
 await shot('ideas.png');
 await open('crews/c7ab1e5f0', 2000);
 await shot('crew.png');
+// A product team: departments, a Codex security auditor, shares of the budget, plugins and the archive
+await open('crews/cb0a7d5e1', 2000);
+await shot('product-crew.png');
+await js(`crewSettings('cb0a7d5e1')`);
+await sleep(600);
+await shot('settings.png');
+await js(`document.querySelector('#crew-settings').close()`);
 const swarmProject = (await (await fetch(`${BASE}/api/swarm`)).json()).projects[0].id;
 await open(`board/swarm:${swarmProject}`, 3000);
 await shot('swarm-room.png');

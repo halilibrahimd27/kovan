@@ -968,7 +968,8 @@ function signFor(team) {
 function limitText() {
   if (!LIMIT) return '—';
   const f = LIMIT.five_hour && LIMIT.five_hour.percent, w = LIMIT.seven_day && LIMIT.seven_day.percent;
-  return t('five') + ' ' + (f == null ? '—' : '%' + f) + ' · ' + t('week') + ' ' + (w == null ? '—' : '%' + w);
+  const pc = n => n == null ? '—' : (LANG === 'tr' ? '%' + n : n + '%');   // Turkish puts the sign first
+  return t('five') + ' ' + pc(f) + ' · ' + t('week') + ' ' + pc(w);
 }
 
 /* ---- what each person should be doing ---- */

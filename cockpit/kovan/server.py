@@ -1873,7 +1873,11 @@ class Handler(BaseHTTPRequestHandler):
                 data = dict(catalog(arg('lang')), saved=SETTINGS.roles() if SETTINGS else [])
             elif u.path == '/api/providers':
                 from .providers import status as provider_status
-                data = provider_status(arg('fresh') == '1')
+                if CFG.demo:
+                    from .demo import providers_view
+                    data = providers_view()
+                else:
+                    data = provider_status(arg('fresh') == '1')
             elif u.path == '/api/plugins':
                 from . import plugins
                 folder = os.path.abspath(os.path.expanduser(arg('dir') or '')) if arg('dir') else ''

@@ -7,6 +7,11 @@
   `sed -n 10,40p` did. `-i`, `-f`, the `w`, `r` and `e` commands and the `w`/`e` flags still ask (they write files,
   read other files or run programs), and a sed script is no longer mistaken for an absolute path (`sed '/^$/d' x`).
   Seen on real crews: Reviewers waited for the boss on read-only pipelines like this.
+- **README:** the office tour as the opening GIF (`scripts/make-office-gif.mjs`), fresh screenshots of every page,
+  and new ones of the office, a product crew and the crew settings (CLI, model, skills and budget share per role,
+  plugins). `kovan --demo` gains that product crew — departments, a Security auditor on Codex, department shares,
+  plugins and an archive — and shows Codex as ready without asking this machine's `codex`.
+- The office's usage pill reads *5h 42% · week 61%* in English (it put the percent sign first, the Turkish way).
 
 ## 0.29.0 — 2026-12-10
 

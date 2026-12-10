@@ -642,7 +642,175 @@ def build_crews(claude_home, now, m):
                'ideas': IDEAS, 'current': 0, 'step': None, 'wait': None, 'feedback': None, 'plan_feedback': None,
                'notes': [], 'board': idea_board, 'attention': None, 'resume_at': None, 'paused_from': None,
                'stats': {'turns': 1, 'checks': 0}}
-    return {'dirs': [table_dir, idea_dir], 'items': [table, weekend], 'roles': roles, 'ideator': ideator}
+    shop, shop_roles, shop_dir = build_shop(claude_home, now, m)
+    return {'dirs': [table_dir, idea_dir, shop_dir], 'items': [table, weekend, shop], 'roles': roles, 'ideator': ideator,
+            'shop_roles': shop_roles}
+
+
+SHOP_PLAN = [
+    ('Orders API: create, list and cancel', 'REST endpoints for orders on top of the catalogue; a shipped order cannot '
+     'be cancelled.', ['POST /orders creates an order and returns 201', 'cancelling a shipped order returns 409'],
+     'backend', 'normal'),
+    ('Storefront: catalogue, cart and checkout pages', 'A small web front end: browse the catalogue, keep a cart in '
+     'the browser, check out through the Orders API.', ['the cart survives a reload', 'checkout shows the order number'],
+     'frontend', 'normal'),
+    ('Health checks and compose for staging', 'A /healthz endpoint per service and a compose file that starts the '
+     'whole shop locally.', ['docker compose config -q passes', 'every service answers /healthz'], 'backend', 'small'),
+    ('README: running the shop locally', 'How to start the shop, run the tests and open the storefront.',
+     ['a new developer can start it from the README alone'], None, 'small'),
+]
+SHOP_ARCHIVE = {
+    'goals': ['Product catalogue API with search and pagination → 3 of 3 milestones done, commits 1a2b3c4…9f8e7d6 '
+              '(shopfront)'],
+    'decisions': [
+        'Catalogue model and migrations — commit 1a2b3c4 (shopfront): products, categories and prices in Postgres; '
+        'prices are integers in cents, never floats.',
+        'Catalogue search and pagination — commit 4d5e6f7 (shopfront): keyset pagination on (name, id); search is a '
+        'trigram index, no external search service.',
+        'Catalogue API docs — commit 9f8e7d6 (shopfront): OpenAPI file generated from the routes and checked in CI.',
+        'Orders API: create, list and cancel — commit 5c1d2e8 (shopfront): orders reference products by id and copy '
+        'the price at checkout; cancel is a state transition guarded in one function.'],
+    'lessons': [
+        'Catalogue search and pagination: passed at attempt 2; first sent back by the Reviewer: the last page came '
+        'twice when the page size divided the total; a boundary test was missing.',
+        'Orders API: create, list and cancel: passed at attempt 2; first sent back by the Tester: cancelling a shipped '
+        'order succeeded; the state check was missing.'],
+}
+
+
+def build_shop(claude_home, now, m):
+    """A product crew on its second goal: a frontend, a backend and a DevOps engineer, the Security auditor on Codex,
+    department shares of a budget, two environment plugins, and the closing accounts of its first goal."""
+    from . import crew
+    shop_dir = os.path.join(os.path.expanduser('~'), 'code', 'shopfront')
+    team = crew.clean_team(['frontend', 'backend', 'devops', 'security'], 'en')
+    roles = {r: sid_for('crew-shop-' + r) for r in ('planner', 'frontend')}
+    folder = server.project_folder(claude_home, shop_dir)
+    os.makedirs(folder)
+    for role, title, first, last, start in (
+            ('planner', 'Planner', 'Plan the work. JSON shape: {"summary": …, "milestones": […]}',
+             'Four milestones; the Orders API first, the storefront builds on it.', 112),
+            ('frontend', 'Frontend developer', 'Milestone 2 of 4: Storefront: catalogue, cart and checkout pages',
+             'Cart and catalogue pages are in; wiring checkout to POST /orders now.', 48)):
+        w = Writer(roles[role], now - start * m, 'shopfront · ' + title)
+        w.user(first)
+        if role == 'frontend':
+            w.tool('Read', {'file_path': shop_dir + '/web/src/api.ts'}, '...', {})
+            w.bash('Run the web tests', 'npm test --prefix web', ' ✓ cart keeps items across reloads (12 ms)\n'
+                   ' ✓ catalogue lists products by page (9 ms)\n\n Tests  11 passed (11)')
+        w.say(last, after=200)
+        w.save(folder)
+    plan = []
+    for i, (title, goal, acc, owner, size) in enumerate(SHOP_PLAN):
+        ms = {'id': 'm%06x' % (0xb0b000 + i), 'title': title, 'goal': goal, 'acceptance': acc, 'size': size,
+              'status': 'done' if i == 0 else 'active' if i == 1 else 'pending', 'attempts': 1 if i == 0 else 0,
+              'commit': '5c1d2e8' if i == 0 else None, 'log': []}
+        if owner:
+            ms['owner'] = owner
+        if i == 0:
+            ms['check'] = {'code': 0, 'output': '27 passed', 'seconds': 6.0}
+            ms['log'] = [{'ts': now - 84 * m, 'who': 'tester', 'result': 'rejected',
+                          'text': 'Cancelling a shipped order succeeded; it must return 409.'},
+                         {'ts': now - 58 * m, 'who': 'reviewer', 'result': 'approved',
+                          'text': 'Orders reference products by id and copy the price at checkout.'}]
+            ms['findings'] = {'security': [{'severity': 'low', 'file': 'orders/api.py', 'line': 52, 'fix': '',
+                                            'note': 'order ids are sequential; fine for staff, avoid them in public URLs'}]}
+            ms['usage'] = {'turns': 8, 'in': 80, 'out': 21000, 'cache_read': 640000, 'cache_write': 61000,
+                           'ms': 31 * 60000, 'week_from': 40, 'week_to': 44, 'five_used': 9,
+                           'spend': {'search': [61, 2900000], 'read': [30, 1500000], 'run': [22, 1200000],
+                                     'edit': [14, 600000]}}
+        plan.append(ms)
+    base = {'planner': {'turns': 3, 'in': 30, 'out': 4100, 'cache_read': 150000, 'cache_write': 36000},
+            'backend': {'turns': 9, 'in': 90, 'out': 26000, 'cache_read': 820000, 'cache_write': 90000},
+            'frontend': {'turns': 1, 'in': 10, 'out': 2200, 'cache_read': 60000, 'cache_write': 14000},
+            'tester': {'turns': 4, 'in': 30, 'out': 8800, 'cache_read': 260000, 'cache_write': 40000},
+            'devops': {'turns': 2, 'in': 20, 'out': 3100, 'cache_read': 90000, 'cache_write': 18000},
+            'reviewer': {'turns': 3, 'in': 20, 'out': 6600, 'cache_read': 230000, 'cache_write': 34000}}
+    now_roles = {'planner': {'turns': 4, 'in': 40, 'out': 5600, 'cache_read': 200000, 'cache_write': 46000},
+                 'backend': {'turns': 13, 'in': 130, 'out': 37000, 'cache_read': 1180000, 'cache_write': 126000},
+                 'frontend': {'turns': 2, 'in': 20, 'out': 9400, 'cache_read': 310000, 'cache_write': 52000},
+                 'tester': {'turns': 6, 'in': 50, 'out': 12600, 'cache_read': 380000, 'cache_write': 57000},
+                 'devops': {'turns': 3, 'in': 30, 'out': 4500, 'cache_read': 130000, 'cache_write': 25000},
+                 'reviewer': {'turns': 4, 'in': 30, 'out': 8900, 'cache_read': 310000, 'cache_write': 45000},
+                 'security': {'turns': 1, 'in': 9000, 'out': 2400, 'cache_read': 0, 'cache_write': 0}}
+    opts = dict(crew.DEFAULT_OPTIONS, tester=True, plan_approval=True, policy='safe', max_attempts=3, lang='en',
+                check='make test', commit=True, pr=True, fresh=True, budget=20,
+                shares={'backend': 40, 'frontend': 30, 'devops': 10}, plugins=['docker', 'github'],
+                models={'planner': 'opus', 'backend': 'opus', 'frontend': 'sonnet', 'tester': 'sonnet', 'devops': 'sonnet',
+                        'reviewer': 'opus', 'security': 'codex:gpt-6.2-astra'},
+                efforts={'planner': 'high', 'backend': 'high', 'security': 'high'},
+                skills={'tester': ['test-design'], 'security': ['security-review']})
+    t = lambda ago: int(now - ago * m)      # noqa: E731
+    seq = [
+        (300, 'you', None, 'goal', 'A product catalogue API for the shop: products, categories, search and pagination.'),
+        (182.1, 'finance', None, 'finance', 'Closing accounts: 3 of 3 milestones done, 22 role turns, 11 points of the '
+         'weekly limit. By department: Backend developer 52% (≈5.7), Tester 16% (≈1.8), Reviewer 13% (≈1.4), Planner 10% '
+         '(≈1.1), DevOps engineer 6% (≈0.7), Frontend developer 3% (≈0.3). Largest share of the resent context: searches '
+         '(43%).'),
+        (182, 'kovan', None, 'done', 'All milestones are done.'),
+        (120, 'you', None, 'goal', 'A storefront for the shop: customers browse the catalogue, keep a cart and check out '
+         'through a new Orders API. Compose for local runs; CI on GitHub Actions.'),
+        (119.9, 'kovan', None, 'status', 'New goal, fresh sessions: Backend developer, Frontend developer, Tester, DevOps '
+         'engineer, Reviewer.'),
+        (119.8, 'kovan', None, 'status', 'Next goal — the Planner goes first.'),
+        (112, 'planner', 'you', 'plan', 'Four milestones: the Orders API first, then the storefront on top of it, then '
+         'staging and the README.\n\n' + '\n'.join('%d. %s — %s%s' % (i + 1, x[0], x[1], (' (%s)' % x[3]) if x[3] else '')
+                                                  for i, x in enumerate(SHOP_PLAN))),
+        (105, 'you', None, 'decision', 'Plan approved — go ahead.'),
+        (104.9, 'kovan', 'backend', 'milestone', 'Milestone 1/4: **Orders API: create, list and cancel** — Backend developer'),
+        (90, 'backend', 'tester', 'handoff', 'POST/GET /orders and POST /orders/{id}/cancel; prices are copied from the '
+         'catalogue at checkout.\nEvidence: 2/2 criteria — tests/test_orders.py::test_create_returns_201, '
+         'test_cancel_shipped_is_409.'),
+        (84, 'tester', 'backend', 'verdict', 'Tests fail: cancelling a shipped order returns 200; the state check runs '
+         'after the update.'),
+        (83.9, 'tester', 'backend', 'handoff', 'Back to the Backend developer (attempt 2/3).'),
+        (76, 'backend', 'tester', 'handoff', 'The transition is guarded in `orders/state.py` before any write; the '
+         'failing case is a regression test.'),
+        (70, 'tester', 'devops', 'handoff', 'Tests pass. Added the shipped/cancelled/refunded transitions as a table test.'),
+        (66, 'devops', 'reviewer', 'handoff', 'compose: the orders service gets ORDERS_DB_URL and a /healthz check; '
+         '.env.example has a placeholder; `docker compose config -q` passes.'),
+        (65.5, 'kovan', 'reviewer', 'check', 'Check passed (`make test`, 6s).'),
+        (58, 'reviewer', 'security', 'verdict', 'Approved. One function owns the order states, every criterion has a test.'),
+        (57.9, 'kovan', None, 'status', 'Security auditor joined (a new Codex session, gpt-6.2-astra).'),
+        (53, 'security', 'kovan', 'verdict', 'No blocking findings.\n- [low] orders/api.py:52: order ids are sequential; '
+         'fine for staff, avoid them in public URLs'),
+        (52.8, 'kovan', None, 'milestone', '“Orders API: create, list and cancel” is done — committed 5c1d2e8.'),
+        (52.7, 'finance', None, 'finance', '29 role turns so far; this milestone about 9% of a 5-hour window; 113 requests '
+         'with tools, 41% of them only reads; 5-hour usage 34%; 7-day usage 44%.'),
+        (52.6, 'kovan', None, 'status', 'New milestone, fresh sessions: Backend developer, Tester, DevOps engineer, '
+         'Reviewer, Security auditor.'),
+        (49, 'kovan', 'frontend', 'milestone', 'Milestone 2/4: **Storefront: catalogue, cart and checkout pages** — '
+         'Frontend developer'),
+        (48.9, 'kovan', None, 'status', 'Frontend developer joined (a new Claude Code session).'),
+        (30, 'you', 'frontend', 'note', 'Use the colour tokens in web/src/tokens.css — no new colours please.'),
+    ]
+    board = [{'id': 's%04d' % i, 'ts': t(ago), 'speaker': sp, 'to': to, 'kind': kind, 'text': text, 'milestone': None}
+             for i, (ago, sp, to, kind, text) in enumerate(seq)]
+    shop = {'id': 'cb0a7d5e1', 'name': 'shopfront', 'mode': 'goal', 'dir': shop_dir, 'options': opts,
+            'goal': seq[3][4], 'theme': '', 'created_at': t(300), 'updated_at': t(30), 'phase': 'building', 'reason': None,
+            'roles': roles, 'primed': {r: True for r in roles}, 'team': team, 'template': 'product',
+            'plan': {'summary': 'Four milestones: the Orders API first, then the storefront, staging and the README.',
+                     'stack': 'Python (FastAPI), TypeScript (Vite), Postgres, Docker', 'check_command': 'make test',
+                     'milestones': plan},
+            'usage': {'roles': now_roles, 'goal_roles_base': base, 'goal_week': 9, 'budget_base': 0, 'share_base': {},
+                      'week_start': 40, 'five_start': 25},
+            'earlier': [{'goal': seq[0][4], 'ended_at': t(182), 'git': None,
+                         'milestones': [{'title': d.split(' — ')[0], 'status': 'done'} for d in SHOP_ARCHIVE['decisions'][:3]]}],
+            'ideas': [], 'current': 1, 'step': 'develop',
+            'wait': {'role': 'frontend', 'step': 'develop', 'sent_at': (now - 48.8 * m) / 1000},
+            'feedback': None, 'plan_feedback': None, 'notes': [], 'board': board, 'attention': None, 'resume_at': None,
+            'paused_from': None, 'stats': {'turns': 29, 'checks': 4},
+            'git': {'forge': 'github', 'base': 'main', 'branch': 'kovan/storefront',
+                    'pr_url': 'https://github.com/example/shopfront/pull/7'}}
+    return shop, roles, shop_dir
+
+
+def write_shop_archive(root, shop_dir):
+    """The company archive the shop crew's first goal left (brain.py), in the demo's own folder."""
+    from . import brain
+    brain.ROOT = os.path.join(root, 'brain')
+    stamp = time.strftime('%Y-%m-%d')
+    brain.write(shop_dir, {k: ['%s · %s' % (stamp, e) for e in v] for k, v in SHOP_ARCHIVE.items()})
 
 
 def build_swarm(now, m):
@@ -684,6 +852,20 @@ def build_swarm(now, m):
     return {'projects': projects, 'boards': {ledger: ledger_board, pager: pager_board}}
 
 
+DEMO_CODEX_MODELS = [
+    {'id': 'gpt-6.2-astra', 'title': 'GPT-6.2 Astra', 'efforts': ['low', 'medium', 'high', 'xhigh'], 'context': 400000},
+    {'id': 'gpt-6.2', 'title': 'GPT-6.2', 'efforts': ['low', 'medium', 'high', 'xhigh'], 'context': 400000},
+    {'id': 'gpt-6.2-mini', 'title': 'GPT-6.2 mini', 'efforts': ['low', 'medium', 'high'], 'context': 400000},
+]
+
+
+def providers_view():
+    """What /api/providers answers in the demo: Codex installed and logged in, without running this machine's codex."""
+    return {'claude': {'title': 'Claude Code', 'installed': True, 'logged_in': None},
+            'codex': {'title': 'Codex', 'installed': True, 'logged_in': True, 'version': None, 'login': 'codex login',
+                      'models': DEMO_CODEX_MODELS}}
+
+
 def attach_crews(crews, info):
     now = time.time()
     data = info['crews']
@@ -705,3 +887,14 @@ def attach_crews(crews, info):
     s.status, s.model, s.permission_mode, s.started_at = 'ready', 'claude-opus-5-5', 'acceptEdits', now - 1900
     s.models, s.commands = DEMO_MODELS, DEMO_COMMANDS
     server.MANAGER.sessions[s.sid] = s
+    shop = data['shop_roles']
+    fe = DemoSession(shop['frontend'], 'shopfront · Frontend developer', True, data['dirs'][2], pid=0)
+    fe.status, fe.model, fe.permission_mode, fe.started_at = 'working', 'claude-sonnet-5-5', 'acceptEdits', now - 2900
+    fe.models, fe.commands, fe.turn_started = DEMO_MODELS, DEMO_COMMANDS, now - 210
+    fe.tool = {'text': 'Edit web/src/pages/Checkout.tsx', 'name': 'Edit'}
+    server.MANAGER.sessions[fe.sid] = fe
+    s = DemoSession(shop['planner'], 'shopfront · Planner', True, data['dirs'][2], pid=0)
+    s.status, s.model, s.permission_mode, s.started_at = 'ready', 'claude-opus-5-5', 'acceptEdits', now - 6700
+    s.models, s.commands = DEMO_MODELS, DEMO_COMMANDS
+    server.MANAGER.sessions[s.sid] = s
+    write_shop_archive(info['root'], data['dirs'][2])

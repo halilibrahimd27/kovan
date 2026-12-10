@@ -14,7 +14,7 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
 </p>
 
-![The boardroom replayed: hand-offs, the check, the Reviewer, the Security auditor and the CI](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/boardroom.gif)
+![The office: every crew is a team at its desks; a tour job goes from the boss's request to the pull request](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/office.gif)
 
 When you run several Claude Code sessions side by side — one on the API, one on infrastructure, one doing a
 security review — they end up in a row of editor tabs. You can only look at one at a time, you can't see what
@@ -28,8 +28,9 @@ an optional Tester and a Reviewer, each a real Claude Code session — builds a 
 you watch them talk in the **boardroom**. It is a single Python package with no dependencies, it binds to
 `127.0.0.1`, and your sessions survive restarting it.
 
-> **Try it without touching anything:** `kovan --demo` starts it with a synthetic team of sessions, two crews
-> and a swarm project (the data in all screenshots here).
+> **Try it without touching anything:** `kovan --demo` starts it with a synthetic team of sessions, three crews
+> (one of them a product team with a Security auditor on Codex) and a swarm project (the data in all screenshots
+> here).
 
 ## Features
 
@@ -125,6 +126,10 @@ you watch them talk in the **boardroom**. It is a single Python package with no 
 
 | | |
 |---|---|
+| ![The office: every crew a team at its desks](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/screenshots/office.png) | ![A product crew: departments, milestones with owners and sizes](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/screenshots/product-crew.png) |
+| **The office** — who works, who waits for you, the archive shelf | **A product crew** — departments, owners, sizes, gates |
+| ![Crew settings: CLI, model, effort, skills and share per role; environment plugins](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/screenshots/settings.png) | ![The boardroom replayed](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/boardroom.gif) |
+| **Crew settings** — CLI, model, effort, skills and budget share per role; plugins | **The boardroom** — hand-offs, the check, the gates, the CI |
 | ![Tool call details with a masked secret and a diff](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/screenshots/tool-details.png) | ![Answering a question card](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/screenshots/question.png) |
 | **Tool call details** — commands, output with secrets masked, diffs | **Question cards** — answer without leaving the page |
 | ![Messages between sessions](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/screenshots/messages.png) | ![Command palette search](https://raw.githubusercontent.com/halilibrahimd27/kovan/main/cockpit/docs/screenshots/palette.png) |
@@ -742,6 +747,7 @@ python -m unittest tests.test_crew_sim -v         # days of simulated crews on a
 python3 -m kovan --demo --no-browser                 # then:
 node scripts/take-screenshots.mjs                   # regenerates docs/screenshots (Node 22+, Chrome)
 node scripts/make-gif.mjs                           # regenerates docs/boardroom.gif (also needs ffmpeg)
+node scripts/make-office-gif.mjs                    # regenerates docs/office.gif: the office tour (also needs ffmpeg)
 ```
 
 ```

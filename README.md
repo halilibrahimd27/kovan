@@ -3,7 +3,8 @@
 <h1 align="center">kovan</h1>
 
 <p align="center">
-  <b>See your Claude Code agents work together — and put a crew of them on a goal.</b>
+  <b>A software company of coding agents on your own machine.</b><br>
+  Crews of Claude Code and Codex roles build your goals milestone by milestone — you watch them in a 3D office.
 </p>
 
 <p align="center">
@@ -13,36 +14,54 @@
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
 </p>
 
-![The boardroom replayed: hand-offs, the check, the Reviewer, the Security auditor and the CI](cockpit/docs/boardroom.gif)
+![The office: every crew is a team at its desks; a tour job goes from the boss's request to the pull request](cockpit/docs/office.gif)
 
-*Kovan* is Turkish for beehive. It is a local control room for [Claude Code](https://claude.com/claude-code):
-all your sessions on one page, the messages they send each other, and **crews** — a Planner, a Developer and
-a Reviewer that build a goal milestone by milestone while you watch them meet in the **boardroom**.
-One Python package, no dependencies, nothing leaves `127.0.0.1`.
+*Kovan* is Turkish for beehive. It turns [Claude Code](https://claude.com/claude-code) — and, role by role,
+[Codex](https://github.com/openai/codex) — into a small software company that runs on your machine. You are the
+boss. **Kovan** is the general manager. Every **crew** is a team with its own departments (planner, developers,
+tester, reviewer, security, DevOps), and you watch them work in a 3D **office** or sit in on their meeting in the
+**boardroom**. One Python package, no dependencies, nothing leaves `127.0.0.1`.
 
 ## What it does
 
-- **Shows every session.** Live status, what each session is doing right now, and what they tell each other.
-  Continue any session in the browser — even one you closed in VS Code — with streaming replies, question
-  cards, tool calls and diffs.
-- **Puts a crew on a goal.** You describe it (or let an Ideator propose ideas); the Planner splits it into
-  milestones; the Developer builds them one by one. After each milestone kovan runs your tests, the Reviewer
-  reads the real diff, and what passes becomes a commit. You approve the plan and get asked whenever a human
-  should decide. Add a **Security auditor** that can block any commit, a Documenter, or roles you define
-  yourself — or start from a template (feature, secure feature, bug fix, security audit). A crew can also work on
-  its own branch, wait for your project's real CI after every commit and open a pull or merge request at the end.
-- **Lets you sit in on the meeting.** The boardroom seats everyone at a table, shows who is working and who
-  just spoke to whom, and lets you speak up.
+- **Runs a company, not a chat.** Give a job; the Planner splits it into milestones for you to approve; the right
+  department builds each one; kovan runs your tests, the Reviewer reads the real diff, gates such as the Security
+  auditor can block it, and what passes becomes a commit — on its own branch with your CI and a pull request at the
+  end if you want. You are asked only when a human should decide.
+- **Departments that share the work.** Start from a template (feature, secure feature, bug fix, security audit,
+  **product**) or seat your own roles: frontend and backend developers, a Tester, a DevOps engineer, a Security
+  auditor, a Documenter. The Planner names each milestone's owner and its size.
+- **Each role on the CLI and model you choose.** A role runs on **Claude Code or Codex**, with its own model and
+  effort: the Developer on Claude Code with `opus`, the Security auditor on Codex with `gpt-6.2-astra`, in the same
+  crew.
+- **Skills and environment plugins.** Roles get skills (`SKILL.md` folders, the format Claude Code uses) and read
+  one only when the task needs it. Plugins for Docker, GitHub, GitLab, Jenkins and Sentry are found in the project
+  and bring the commands a role may run without asking, the ones that always ask you, and the skills that go with
+  them.
+- **A company archive.** kovan writes down every goal, decision and lesson (*why a milestone was sent back*) per
+  project, from what already happened, so it costs no tokens. The next plan starts from the lessons.
+- **Budgets and accounts.** Give a goal a budget of weekly-limit points and each department a share; Finance
+  pauses the crew before a department goes over and closes the books when the goal is done. Crews also pause
+  before your 5-hour or weekly limit runs out and work only in the hours you allow.
+- **Token-lean by design.** Fresh sessions per milestone, a cheap scout that writes the Developer's brief, only the
+  tools a role needs, a structured hand-off instead of re-exploring, and a count of where every resent token went.
+- **Every session on one page.** Live status, what each session is doing and what they tell each other. Continue
+  any session in the browser — even one you closed in VS Code — with streaming replies, question cards, tool calls
+  and diffs. English and Turkish.
 - **Runs for days, if you want it to.** This repository also holds the **swarm engine** (formerly
   ai-dev-swarm): a 24/7 autonomous swarm on CrewAI, Postgres and Docker that ideates, builds and ships
   projects on its own. The cockpit can sit in on its boardroom too. → [Swarm engine guide](docs/swarm.md)
 
 | | |
 |---|---|
-| ![A crew's milestones, team and settings](cockpit/docs/screenshots/crew.png) | ![Picking one of the Ideator's ideas](cockpit/docs/screenshots/ideas.png) |
-| **A crew** — milestones, team, settings | **Ideas mode** — scored ideas, pick one |
-| ![Driving a session from the browser](cockpit/docs/screenshots/chat.png) | ![The interface in Turkish](cockpit/docs/screenshots/turkish.png) |
-| **Driving a session** from the browser | **English or Turkish** |
+| ![The office: every crew a team at its desks](cockpit/docs/screenshots/office.png) | ![A product crew: departments, milestones with owners and sizes](cockpit/docs/screenshots/product-crew.png) |
+| **The office** — who works, who waits for you | **A product crew** — departments, owners, sizes, gates |
+| ![Crew settings: CLI, model, effort, skills and share per role; environment plugins](cockpit/docs/screenshots/settings.png) | ![The boardroom: the crew's meeting with arcs for who spoke to whom](cockpit/docs/screenshots/boardroom.png) |
+| **Per-role CLI, model, skills, budget share** and plugins | **The boardroom** — hand-offs, checks, verdicts |
+| ![Picking one of the Ideator's ideas](cockpit/docs/screenshots/ideas.png) | ![Driving a session from the browser](cockpit/docs/screenshots/chat.png) |
+| **Ideas mode** — scored ideas, pick one | **Driving a session** from the browser |
+| ![A crew's milestones with their pipeline](cockpit/docs/screenshots/crew.png) | ![The interface in Turkish](cockpit/docs/screenshots/turkish.png) |
+| **A crew's page** — evidence, review coverage, CI | **English or Turkish** |
 
 ## Quickstart
 
@@ -60,34 +79,43 @@ No pipx? `git clone https://github.com/halilibrahimd27/kovan && cd kovan/cockpit
 | | Cockpit | Swarm engine (optional) |
 |---|---|---|
 | Runs on | macOS or Linux with Python 3.9+ | Docker 24+ with Compose v2.20+, 4 GB of free RAM |
-| Needs | Claude Code, installed and logged in | An Anthropic API key (a GitHub token and a Telegram bot are optional) |
+| Needs | Claude Code, installed and logged in; Codex only for roles you put on it (`codex login` once) | An Anthropic API key (a GitHub token and a Telegram bot are optional) |
 
 ## First run
 
 1. Start `kovan` in a project folder. Its Claude Code sessions appear on the left, grouped by where they run.
    Click one to read it. To drive it from kovan, close its tab in VS Code and press **Continue in kovan**.
-2. Open **Crews → New crew**. Describe the goal (or choose *Suggest ideas*), pick an empty folder or a clean
-   git repository, and give a check command such as `python3 -m pytest -q`.
-3. The Planner goes first. Approve its plan in the **Boardroom** and watch the crew work. Every accepted
-   milestone is a commit in that folder.
+2. Open **Crews → New crew** (or **Give a job** in the office). Describe the goal (or choose *Suggest ideas*),
+   pick an empty folder or a clean git repository, choose a template — *Product crew* seats frontend and backend
+   developers, a Tester and a DevOps engineer — and give a check command such as `python3 -m pytest -q`. kovan
+   ticks the plugins it finds in the folder.
+3. The Planner goes first. Approve its plan in the **Boardroom** or on the boss's desk in the **Office** and watch
+   the crew work. Every accepted milestone is a commit in that folder.
+4. Under **Settings → Edit** on the crew page, give each role its CLI (Claude Code or Codex), model, effort, skills
+   and share of the budget.
+
+Not sure yet? Press **Tour** in the office: a made-up job runs from your request to the pull request.
 
 ## How a crew works
 
 ```mermaid
 flowchart LR
-    G[Goal] --> P[Planner<br>milestones]
-    P -->|you approve| D[Developer]
-    D --> C{your check<br>command}
+    G[Goal<br>+ archive lessons] --> P[Planner<br>milestones, owners, sizes]
+    P -->|you approve| S[Scout<br>brief] --> D[Owner's department<br>frontend · backend · developer]
+    D --> T[Tester] --> C{your check<br>command}
     C -->|fails| D
     C -->|passes| R[Reviewer<br>reads the diff]
     R -->|changes| D
-    R -->|approves| A{extra roles<br>e.g. Security auditor}
+    R -->|approves| A{gates<br>e.g. Security auditor}
     A -->|blocking finding| D
-    A -->|clear| K[commit]
-    K --> RP[Planner replans] --> D
+    A -->|clear| K[commit → CI]
+    K -->|red| D
+    K -->|green| RP[archive + Planner replans] --> S
 ```
 
-Every role is a real Claude Code session you can open and talk to. Routine permission prompts — editing files
+![The boardroom replayed: hand-offs, the check, the Reviewer, the Security auditor and the CI](cockpit/docs/boardroom.gif)
+
+Every role is a real Claude Code session (or Codex thread) you can open and talk to. Routine permission prompts — editing files
 in the workspace, running tests, read-only git — are answered by a narrow policy; anything else (deleting
 files, network access, installing packages, paths outside the folder) waits for you. Secret-looking files
 are never committed, and the crew pauses before your 5-hour usage limit runs out.
@@ -148,17 +176,17 @@ More for the swarm engine: [troubleshooting](docs/swarm.md#troubleshooting).
 
 ## Comparison
 
-| | Runs locally | Your own Claude Code sessions | Tests gate every step | You approve the plan | Watch the agents talk |
-|---|---|---|---|---|---|
-| **kovan crews** | ✅ | ✅ | ✅ your check command, optional security gate and real CI | ✅ (also from Telegram) | ✅ boardroom |
-| **Swarm engine** | ✅ (Docker) | — (API key) | ✅ lint, types, tests | ✅ optional | ✅ web panel + boardroom |
-| Plain Claude Code | ✅ | ✅ | manual | — | — |
-| Hosted coding agents | — | — | varies | varies | partly |
+| | Runs locally | Your own CLI logins | Departments and a model per role | Tests gate every step | You approve the plan | Budgets | Watch the agents work |
+|---|---|---|---|---|---|---|---|
+| **kovan crews** | ✅ | ✅ Claude Code and Codex | ✅ | ✅ your check command, gates and real CI | ✅ (also from Telegram) | ✅ per goal and department | ✅ office + boardroom |
+| **Swarm engine** | ✅ (Docker) | — (API key) | fixed roles | ✅ lint, types, tests | ✅ optional | — | ✅ web panel + boardroom |
+| Plain Claude Code | ✅ | ✅ | — | manual | — | — | — |
+| Hosted coding agents | — | — | varies | varies | varies | varies | partly |
 
 ## Repository
 
 ```
-cockpit/          kovan: the control room, crews and the boardroom (Python standard library, no build step)
+cockpit/          kovan: the control room, crews, the office and the boardroom (Python standard library, no build step)
 src/aidevswarm/   the swarm engine (CrewAI, Claude Agent SDK, FastAPI, Postgres + pgvector, Redis)
 frontend/         the swarm engine's web panel
 docs/             the swarm engine guide and architecture decision records
