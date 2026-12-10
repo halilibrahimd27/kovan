@@ -1322,6 +1322,7 @@ class Crews:
                 'created_at': crew['created_at'], 'updated_at': crew.get('updated_at'), 'busy': self.busy.get(crew['id']),
                 'last': last, 'pause_kind': crew.get('pause_kind'), 'resume_at': crew.get('resume_at'),
                 'alert': live_alert(crew), 'notes_waiting': len(note_schedule(crew)),
+                'turn': {k: (crew.get('wait') or {}).get(k) for k in ('role', 'step', 'sent_at')} if crew.get('wait') else None,
                 'earlier': [{'goal': server.clip(x.get('goal') or '', 200), 'ended_at': x.get('ended_at'),
                              'branch': (x.get('git') or {}).get('branch')} for x in crew.get('earlier') or []],
                 'usage': self.usage_view(crew)}

@@ -44,7 +44,7 @@ kovan = "kovan.server:main"
 packages = ["kovan", "kovan.static"]
 
 [tool.setuptools.package-data]
-"kovan.static" = ["*.html"]
+"kovan.static" = ["*.html", "vendor/*.js", "vendor/THREE-LICENSE"]
 
 [tool.setuptools.dynamic]
 version = { attr = "kovan.__version__" }

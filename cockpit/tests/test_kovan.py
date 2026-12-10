@@ -281,6 +281,43 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(json.loads(data)['demo'])
 
+    def raw_get(self, path):
+        conn = http.client.HTTPConnection('127.0.0.1', self.port, timeout=10)
+        conn.request('GET', path, headers={'Host': '127.0.0.1:%d' % self.port})
+        r = conn.getresponse()
+        data, headers = r.read(), dict(r.getheaders())
+        conn.close()
+        return r.status, headers, data
+
+    def test_office_page_gets_token_and_its_own_csp(self):
+        status, headers, page = self.raw_get('/office')
+        self.assertEqual(status, 200)
+        self.assertIn(server.TOKEN.encode(), page)
+        self.assertNotIn(b'__TOKEN__', page)
+        self.assertNotIn(b'__LANG__', page)
+        self.assertIn("script-src 'self' 'unsafe-inline'", headers['Content-Security-Policy'])
+        self.assertIn(b'/static/vendor/three.module.min.js', page)
+        # the control room keeps the stricter policy: no same-origin script files
+        _, headers, _ = self.raw_get('/')
+        self.assertNotIn("'self' 'unsafe-inline'", headers['Content-Security-Policy'].split('script-src')[1].split(';')[0])
+
+    def test_vendor_files_are_an_allowlist(self):
+        for name in server.VENDOR_FILES:
+            status, headers, data = self.raw_get('/static/vendor/' + name)
+            self.assertEqual(status, 200, name)
+            self.assertTrue(headers['Content-Type'].startswith('text/javascript'), name)
+            self.assertEqual(headers.get('X-Content-Type-Options'), 'nosniff')
+            self.assertGreater(len(data), 1000)
+        for bad in ('/static/vendor/THREE-LICENSE', '/static/vendor/../server.py', '/static/vendor/%2e%2e/server.py',
+                    '/static/vendor/', '/static/index.html', '/static/vendor/three.module.min.js/x'):
+            self.assertEqual(self.raw_get(bad)[0], 404, bad)
+
+    def test_summary_names_the_role_whose_turn_is_running(self):
+        crews = {c['name']: c for c in self.get_json('/api/state')[1]['crews']}
+        self.assertEqual(crews['tablefmt']['turn']['role'], 'developer')
+        self.assertEqual(crews['tablefmt']['turn']['step'], 'develop')
+        self.assertIsNone(crews['Weekend idea']['turn'])
+
     def test_rejects_foreign_host(self):
         self.assertEqual(self.request('GET', '/api/state', headers={'Host': 'evil.example:%d' % self.port})[0], 403)
 

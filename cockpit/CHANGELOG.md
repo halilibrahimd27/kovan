@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.14.0 — 2026-12-10
+
+**The office**
+- **`/office`: the crews as a 3D office.** You are the boss, Kovan is the general manager, and every crew is a team
+  at its own desks. The scene follows each crew's real state: the planning meeting at the whiteboard of a meeting
+  room, the Developer typing, reviewers and gate roles walking to the Developer's desk, DevOps on the pipeline
+  during commit and CI, the paper walking from the Planner to Kovan to your door when a decision waits, coffee in
+  the kitchen at a usage-limit pause, empty desks outside working hours, confetti when a goal is done.
+- Decisions work from the office: approve or send back a plan, continue after a milestone, pick an idea, answer a
+  blocked crew, resume. *Give a job* starts a crew or gives a finished one its next goal. A note typed on a
+  person's card reaches that role.
+- Boardroom lines become speech bubbles and *Office news*. Cards show each role's model, task, tokens and turns.
+- The office grows with the number of crews (two teams per column), has a boss's office, an archive, a small and a
+  large meeting room, shared DevOps, Finance and Accounting desks, a lounge and a kitchen, and its light follows
+  your clock.
+- Every name can be changed: yours, each employee's, and the cat's (Mır Mır). Names are kept in the browser.
+- *Tour* plays a made-up crew through the same rules, without spending usage.
+- three.js r170 (MIT) is bundled under `kovan/static/vendor/` and served by kovan. The office page gets its own
+  Content-Security-Policy that adds `'self'` for scripts; only the bundled files are served, with a JavaScript
+  content type. The control room keeps its policy.
+
+**Engineering**
+- Crew summaries carry `turn`: the role and step of the running turn.
+
 ## 0.13.0 — 2026-12-10
 
 **Engineering**

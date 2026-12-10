@@ -62,6 +62,12 @@ you watch them talk in the **boardroom**. It is a single Python package with no 
 - A narrow permission policy answers routine prompts; everything else waits for you (see [SECURITY.md](SECURITY.md#crews)).
 - The finance officer pauses a crew before the 5-hour usage window runs out and resumes it afterwards.
 
+**The office**
+- `/office` shows your crews as a 3D office: each crew gets a team of desks, the role whose turn is running types,
+  the planning meeting happens at the whiteboard, a decision waiting for you walks to your door with the paper, a
+  usage-limit pause sends the team to the coffee machine and off hours leave the desks empty. Your decisions,
+  new jobs and notes for a role work from there too. See [The office](#the-office).
+
 **The boardroom**
 - One room per crew, one for your sessions' messages to each other, and one per project of the
   [swarm engine](../README.md#the-swarm-engine-ai-dev-swarm) (`--swarm`).
@@ -106,7 +112,7 @@ you watch them talk in the **boardroom**. It is a single Python package with no 
 - Your own content — messages, code, session names — is never translated.
 
 **Stay out of the way**
-- Python 3.9+ standard library only. One process for the web server and one tiny "holder" process that owns
+- Python 3.9+ standard library only (the office page bundles three.js; nothing is fetched from the internet). One process for the web server and one tiny "holder" process that owns
   the Claude Code processes, so **upgrading or restarting kovan never interrupts a session**.
 
 ## Screenshots
@@ -388,6 +394,39 @@ approves after seeing a fifth of the change has not reviewed it.
   table collapses into a strip of seats and back, and on a phone (640 px wide or less) a single readable column shows
   where the crew is, the latest words and every seat.
 
+### The office
+
+*Office* in the top bar (or `http://127.0.0.1:8787/office`) shows the same crews as a small company in 3D. You are
+the boss; **Kovan** is the general manager; every crew is a team at its own desks, with the Planner, Developer,
+Reviewer, the Tester and the extra roles it has. DevOps, Finance and Accounting sit at shared desks.
+
+What you see is the crew's real state, refreshed from the live event stream:
+
+| The crew | In the office |
+|---|---|
+| planning or ideating | the team walks to a meeting room; the Planner writes the milestones on the whiteboard |
+| a Developer turn | the Developer types, code scrolls on the screen |
+| Tester, check command | the tester's screen runs the tests |
+| Reviewer or a gate role | the role walks to the Developer's desk and reads the diff |
+| commit, CI, pull request | DevOps runs the pipeline screen |
+| a plan, a milestone, an idea choice or a blocker waits for you | the Planner brings the paper to Kovan, Kovan stands at your door with it, and a card with the real buttons appears |
+| paused for the 5-hour or weekly limit | the team has coffee in the kitchen |
+| outside working hours, or not started yet | empty desks |
+| paused by you | everyone at the desk, screens off |
+| done | the Planner reports, confetti |
+
+Boardroom lines appear as speech bubbles on the speaker and in the collapsible *Office news*. Click anyone for
+their model, task, tokens and turns; type a note there and it reaches that role like a steering note. *Give a job*
+starts a new crew (name, goal, folder, template) or gives a finished crew its next goal; the detailed options stay
+in the control room. The light follows your clock, from morning sun to the lamps at night.
+
+Names are yours to change: click a name on a card to rename that person, and ⚙ sets your own name and the cat's
+(she is called Mır Mır until you decide otherwise). Names stay in the browser. *Tour* plays a short made-up crew
+through the same rules when you want to see it without spending usage.
+
+The office uses [three.js](https://threejs.org) (MIT), bundled in `kovan/static/vendor/` and served from kovan
+itself: the page loads nothing from the internet.
+
 ### Replaying a gate
 
 `python3 -m kovan.replay CASES.jsonl --out RESULTS.jsonl` runs a crew's gate (the security auditor by default) on
@@ -477,7 +516,7 @@ flowchart LR
 kovan drives an agent that can run commands, so it treats your browser as hostile and your machine as private.
 In short: it listens on `127.0.0.1` only, rejects foreign `Host` headers (DNS rebinding) and cross-site reads,
 requires an `Origin` check plus a per-start secret token for every state-changing request, renders everything
-escaped under a strict Content-Security-Policy, masks likely secrets in tool output, keeps message content out
+escaped under a strict Content-Security-Policy (the office page also allows kovan's own bundled script files), masks likely secrets in tool output, keeps message content out
 of its log, and starts sessions in "ask before acting" mode. See [SECURITY.md](SECURITY.md) for the full threat
 model and how to report a vulnerability.
 

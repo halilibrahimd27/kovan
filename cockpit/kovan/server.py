@@ -1745,6 +1745,10 @@ BUS = Bus()
 TOKEN = secrets.token_hex(24)
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
        "img-src data: blob:; base-uri 'none'; form-action 'none'")
+# The office page also loads the vendored three.js modules from this server ('self'); nothing else gets 'self' scripts.
+CSP_OFFICE = CSP.replace("script-src 'unsafe-inline'", "script-src 'self' 'unsafe-inline'")
+VENDOR_DIR = os.path.join(STATIC_DIR, 'vendor')
+VENDOR_FILES = {'three.module.min.js', 'OrbitControls.js', 'CSS2DRenderer.js'}
 
 
 def validate_images(items):
@@ -1776,21 +1780,31 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def headers_out(self, status, ctype, length=None):
+    def headers_out(self, status, ctype, length=None, csp=None, cache='no-store'):
         self.send_response(status)
         self.send_header('Content-Type', ctype)
         if length is not None:
             self.send_header('Content-Length', str(length))
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', cache)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Content-Security-Policy', CSP)
+        self.send_header('Content-Security-Policy', csp or CSP)
         self.end_headers()
 
-    def reply(self, status, body, ctype):
+    def reply(self, status, body, ctype, csp=None, cache='no-store'):
         b = body if isinstance(body, bytes) else body.encode('utf-8')
-        self.headers_out(status, ctype, len(b))
+        self.headers_out(status, ctype, len(b), csp, cache)
         self.wfile.write(b)
+
+    def page(self, name, csp=None):
+        try:      # read on every request: UI changes apply without a restart
+            with open(os.path.join(STATIC_DIR, name), encoding='utf-8') as f:
+                page = f.read()
+        except OSError:
+            return self.reply(500, name + ' missing', 'text/plain; charset=utf-8')
+        dirs = ', '.join(tilde(d) for d in CFG.dirs)
+        page = page.replace('__TOKEN__', TOKEN).replace('__DIRS__', html.escape(dirs)).replace('__LANG__', CFG.lang)
+        return self.reply(200, page, 'text/html; charset=utf-8', csp)
 
     def reply_json(self, status, data):
         self.reply(status, json.dumps(data, ensure_ascii=False), 'application/json; charset=utf-8')
@@ -1806,14 +1820,19 @@ class Handler(BaseHTTPRequestHandler):
             return
         u = urlparse(self.path)
         if u.path == '/':
-            try:      # read on every request: UI changes apply without a restart
-                with open(os.path.join(STATIC_DIR, 'index.html'), encoding='utf-8') as f:
-                    page = f.read()
+            return self.page('index.html')
+        if u.path == '/office':
+            return self.page('office.html', CSP_OFFICE)
+        if u.path.startswith('/static/vendor/'):
+            name = u.path[len('/static/vendor/'):]
+            if name not in VENDOR_FILES:        # a fixed list: no path from the request reaches the file system
+                return self.reply(404, 'not found', 'text/plain; charset=utf-8')
+            try:
+                with open(os.path.join(VENDOR_DIR, name), 'rb') as f:
+                    data = f.read()
             except OSError:
-                return self.reply(500, 'index.html missing', 'text/plain; charset=utf-8')
-            dirs = ', '.join(tilde(d) for d in CFG.dirs)
-            page = page.replace('__TOKEN__', TOKEN).replace('__DIRS__', html.escape(dirs)).replace('__LANG__', CFG.lang)
-            return self.reply(200, page, 'text/html; charset=utf-8')
+                return self.reply(404, 'not found', 'text/plain; charset=utf-8')
+            return self.reply(200, data, 'text/javascript; charset=utf-8', CSP_OFFICE, 'max-age=86400')
         if not u.path.startswith('/api/'):
             return self.reply(404, 'not found', 'text/plain; charset=utf-8')
         if self.headers.get('Sec-Fetch-Site') not in (None, 'same-origin', 'none'):
