@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.22.0 — 2026-12-10
+
+**Lean tools**
+- **New crew option `lean_tools`** (on for new crews; crews created before keep the full tool set until you switch
+  it on, from their next session). Each role session starts with only the tools its job needs and none of your MCP
+  servers (`--tools`, `--strict-mcp-config`). Measured on Opus: 41k tokens before the task text with Claude Code's
+  full set and the account's MCP servers, 15k with the Developer's own tools, about 26k fewer on every request.
+  Roles also lose tools they never needed and should not have: cross-session messages, schedules, workflows,
+  artifacts, your connectors.
+- The scout's own sessions skip the MCP servers too when the option is on.
+
 ## 0.21.0 — 2026-12-10
 
 **Where the tokens go**

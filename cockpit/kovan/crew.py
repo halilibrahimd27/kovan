@@ -71,6 +71,8 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'batch_nudge': False,    # remind a role inside its turn when it reads one thing per request (tripguard.py)
                    'handoff': True,         # the Developer and the Tester hand over a schemed note, not free prose (crews
                                             # created before it read the option as off: see structured)
+                   'lean_tools': True,      # role sessions get only the tools their job needs and no MCP servers (crews
+                                            # created before it read the option as off: see role_tools)
                    # security scans and the shift report (see run_scans and shift_report)
                    'scan_command': '',      # kovan runs it before the security gate; its report goes to that role
                    'scan_timeout': 1800,
@@ -85,7 +87,7 @@ COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'eg
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
-                    'scout', 'scout_model', 'batch_nudge', 'handoff', 'scan_command', 'scan_timeout', 'report'}
+                    'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -977,8 +979,36 @@ def sandbox_settings(options):
             'network': {'allowedDomains': list(options.get('egress') or []), 'strictAllowlist': True}}
 
 
+# Every request resends the session's tool definitions. Claude Code's full set (worktrees, schedules, workflows,
+# cross-session messages, artifacts…) and the user's MCP servers add about 25k tokens to each request of a role that
+# uses five of them; on a 300-request Developer turn that is several million tokens. It is also more than an
+# autonomous role should be able to do: send messages to other sessions, schedule work, read the user's mail.
+LEAN_TOOLS = ('Read', 'Grep', 'Glob', 'Bash', 'Monitor', 'TaskStop')     # Monitor/TaskStop: background commands
+LEAN_EDIT = ('Edit', 'Write', 'NotebookEdit')
+LEAN_WEB = ('WebSearch', 'WebFetch')
+
+
+def role_tools(crew, role):
+    """The built-in tools a role session starts with when the crew keeps its sessions lean (``lean_tools``), or None
+    for Claude Code's full set and the user's MCP servers. Crews created before the option lack the key and keep the
+    full set, so a running crew's sessions stay comparable."""
+    if not crew['options'].get('lean_tools', False):
+        return None
+    tools = list(LEAN_TOOLS)
+    if writes_code(crew, role) or role == 'tester':          # the Tester adds and strengthens tests
+        tools += LEAN_EDIT
+    if scout_on(crew) and writes_code(crew, role):
+        tools.append('Agent')                                 # the scout subagent
+    if role in ('ideator', 'planner') or crew['options'].get('web'):
+        tools += LEAN_WEB
+    return tools
+
+
 def role_launch_args(crew, role):
     args = ['--disallowedTools=' + ','.join(SECRET_RULES), '--settings=' + role_settings(crew)]
+    tools = role_tools(crew, role)
+    if tools is not None:
+        args += ['--strict-mcp-config', '--tools=' + ','.join(tools)]
     if scout_on(crew) and writes_code(crew, role):
         args.append('--agents=' + json.dumps({'scout': {
             'description': 'Read-only scout on a cheaper model: searches the repository, long documents and logs and '
@@ -995,7 +1025,7 @@ def scout_run(crew, prompt):
         return None, None, None, 'could not find the claude executable'
     args = [binary, '-p', '--output-format=json', '--tools=Read,Grep,Glob', '--permission-mode=default',
             '--disallowedTools=' + ','.join(SECRET_RULES), '--settings=' + role_settings(crew),
-            '--model=' + scout_model(crew)]
+            '--model=' + scout_model(crew)] + (['--strict-mcp-config'] if role_tools(crew, 'scout') is not None else [])
     try:
         r = subprocess.run(args, input=prompt, cwd=crew['dir'], capture_output=True, text=True, timeout=SCOUT_TIMEOUT,
                            env=server.session_env())

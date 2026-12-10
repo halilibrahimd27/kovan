@@ -900,6 +900,41 @@ class LeanCrewTests(CrewTestCase):
         self.assertTrue(os.path.isfile(shlex.split(hook['hooks'][0]['command'])[1]))
         self.assertIn('batch_nudge', crew.EDITABLE_OPTIONS)
 
+    def tools_of(self, launch):
+        arg = [a for a in launch['extra_args'] if a.startswith('--tools=')]
+        return arg[0][len('--tools='):].split(',') if arg else None
+
+    def test_each_role_starts_with_only_the_tools_its_job_needs(self):
+        c = self.new(scout=True, tester=True)
+        self.assertTrue(c['options']['lean_tools'])
+        self.to_developer(c)
+        dev = self.launch_of('Developer')
+        self.assertIn('--strict-mcp-config', dev['extra_args'])        # none of the user's MCP servers
+        self.assertEqual(self.tools_of(dev), ['Read', 'Grep', 'Glob', 'Bash', 'Monitor', 'TaskStop', 'Edit', 'Write',
+                                              'NotebookEdit', 'Agent'])
+        planner = self.tools_of(self.launch_of('Planner'))
+        self.assertEqual(planner[-2:], ['WebSearch', 'WebFetch'])
+        self.assertNotIn('Edit', planner)
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'ok'}))
+        self.drive(c, self.waiting_on(c, 'tester'))
+        self.assertIn('Write', self.tools_of(self.launch_of('Tester')))        # the Tester adds tests
+        self.assertNotIn('Agent', self.tools_of(self.launch_of('Tester')))
+        self.role(c, 'tester').reply(fenced({'status': 'pass', 'summary': 'ok'}))
+        self.drive(c, self.waiting_on(c, 'reviewer'))
+        self.assertEqual(self.tools_of(self.launch_of('Reviewer')), list(crew.LEAN_TOOLS))
+        self.assertIn('lean_tools', crew.EDITABLE_OPTIONS)
+        c['options']['web'] = True
+        self.assertEqual(crew.role_tools(c, 'reviewer')[-2:], ['WebSearch', 'WebFetch'])
+
+    def test_a_crew_from_before_keeps_the_full_tool_set(self):
+        c = self.new(scout=True)
+        del c['options']['lean_tools']                    # as a crew saved by an earlier kovan
+        self.to_developer(c)
+        dev = self.launch_of('Developer')
+        self.assertIsNone(self.tools_of(dev))
+        self.assertNotIn('--strict-mcp-config', dev['extra_args'])
+        self.assertIsNone(crew.role_tools(c, 'scout'))
+
     def test_roles_start_lean_and_the_developer_gets_the_scout(self):
         c = self.new(scout=True, tester=True)
         dev = self.to_developer(c)

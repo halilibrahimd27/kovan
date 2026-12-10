@@ -209,6 +209,16 @@ and most can be changed later under **Settings → Edit** on the crew page:
   - a **read guard**: a Read of a whole large document (over 30 KB of Markdown, text, logs or JSON) is answered with
     its outline, headings with line numbers, so the role reads only the part it needs. Source files are not
     affected.
+  - **only the tools its job needs** (`lean_tools`, on for new crews; crews created before 0.22 keep the full set
+    until you switch it on, from their next session). Every request resends the session's tool definitions, and
+    Claude Code's full set (worktrees, schedules, workflows, cross-session messages, artifacts…) together with your
+    MCP servers came to about 26k tokens per request on Opus: 41k before the task text, against 15k with the role's
+    own tools. A Developer turn of 300 requests resent some 8M tokens for tools it never called. With lean tools
+    every role has Read, Grep, Glob, Bash and the background-command tools (Monitor, TaskStop); the Developer, the
+    Tester and build roles also Edit and Write, writers with the scout get it as a subagent, the Ideator and the
+    Planner (or every role with *web*) search and fetch the web. No role starts with your MCP servers
+    (`--strict-mcp-config`): an autonomous role has no business with your mail or drive, nor with messaging other
+    sessions or scheduling work.
 - **The scout** (on by default). Before each milestone a read-only session on a cheaper model (`sonnet`) reads the
   project and writes the Developer's brief: the decisions that bind the milestone, quoted with file:line, the code
   to change with signatures, the commands and the pitfalls. The brief goes into the Developer's task and into the
