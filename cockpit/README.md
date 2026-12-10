@@ -353,7 +353,7 @@ object with `v` (schema version, now 1), `ts` (ms), `crew` and `kind`:
 | `kind` | What it records |
 | --- | --- |
 | `state` | a change of phase, step, milestone, pause or reason |
-| `turn` | a finished role turn (and each scout run): role, step, milestone, attempt, session, model, effort, tokens (`usage`, per-model `meta`, which is the session's running total, not the turn's), the requests it made with tool calls (`trips`: requests, tool calls, requests that only read, requests with several tool calls), the JSON decision it returned (`reply`), and two digests: `prompt_sha` (the exact task text sent) and `prompts` (the version of every charter, contract, role job and template, `kovan/prompts.py`) |
+| `turn` | a finished role turn (and each scout run): role, step, milestone, attempt, session, model, effort, tokens (`usage`, per-model `meta`, which is the session's running total, not the turn's), the requests it made with tool calls (`trips`: requests, tool calls, requests that only read, requests with several tool calls, the context they resent and, in `spend`, that context per kind of request), the JSON decision it returned (`reply`), and two digests: `prompt_sha` (the exact task text sent) and `prompts` (the version of every charter, contract, role job and template, `kovan/prompts.py`) |
 | `scan` | the security scans before a gate: command, exit code, seconds, tree, output |
 | `advisor` | the advisor's plan review or blocker answer: decision, text, tokens |
 | `commit` / `milestone` | a commit (files, lines added and deleted) and a finished milestone (attempts, usage, findings) |
@@ -373,6 +373,16 @@ programs such as `sed -n`, `rg`, `cat`) and how many made several calls at once.
 to the role's and the milestone's usage, to the finance line after each milestone (*… 212 requests with tools, 64% of
 them only reads*) and to the Finance desk in the office. Every role's charter asks it to batch independent reads into
 one step.
+
+**Where the resent context goes.** A request costs its context size, whatever it asked for, so kovan also adds up the
+context each request resent (from the token counts in the stream) by what the request did: a search (Grep, Glob, `rg`,
+`grep`, `git grep`, `find`, `ls`), printing a file (Read, `sed -n`, `cat`), an edit (Edit, Write, or a command that
+writes files), a command (builds, tests, containers), a subagent, the web, or several kinds batched into one request.
+The crew page shows a bar per role under *Usage*, the finance line after each milestone names the largest share
+(*… 57% of the resent context went to searches*) and the Finance desk lists the three largest. On a Developer turn in
+a large Java service, more than half of the resent context went to requests that each made one search, a fifth to
+printing files one range at a time, and a few percent to the edits themselves: the number to watch when a crew's
+setting or prompt changes.
 
 A charter line is read once, at the start of a long session. With **Remind a role when it reads one thing per
 request** (`batch_nudge`, off by default, in the crew's lean settings) a PostToolUse hook (`kovan/tripguard.py`) looks

@@ -378,6 +378,11 @@ def carried_findings(crew, m):
             'which in your summary:\n%s\n' % server.clip('\n\n'.join(parts), 8000))
 
 
+# The finance line names what took most of the resent context (economy.call_kind); crew_text translates these.
+SPEND_WORDS = {'search': 'searches', 'read': 'printing files', 'edit': 'edits', 'run': 'commands', 'agent': 'subagents',
+               'web': 'the web', 'mixed': 'batched requests', 'other': 'other tools'}
+
+
 REVIEW_SHAPE = ('JSON shape: {"verdict": "approve" | "changes", "summary": str, "issues": [{"severity": "high" | '
                 '"medium" | "low", "file": str, "note": str}], "commit_message": "conventional commit subject in '
                 'English, imperative mood, at most 72 characters including the type, e.g. feat(parser): add table '
@@ -2049,6 +2054,13 @@ class Crews:
                 row['measured'] = row.get('measured', 0) + 1
                 for k, key in (('trips', 'trips'), ('read', 'read_trips'), ('parallel', 'parallel_trips')):
                     row[key] = row.get(key, 0) + int(trips.get(k) or 0)
+                if trips.get('spend'):  # where the resent context went (economy.call_kind); measured since 0.21
+                    row['resent'] = row.get('resent', 0) + int(trips.get('context') or 0)
+                    spend = row.setdefault('spend', {})
+                    for kind, (n, tokens) in trips['spend'].items():
+                        cell = spend.setdefault(kind, [0, 0])
+                        cell[0] += int(n)
+                        cell[1] += int(tokens)
         if u.get('context'):
             usage.setdefault('context', {})[role] = u['context']
         lim = server.fresh_limit(server.MANAGER.limit if server.MANAGER else None) or {}
@@ -2077,6 +2089,9 @@ class Crews:
             parts.append('this milestone about %d%% of a 5-hour window' % mu['five_used'])
         if mu.get('trips'):
             parts.append('%d requests with tools, %d%% of them only reads' % (mu['trips'], round(100 * mu.get('read_trips', 0) / mu['trips'])))
+        top = economy.top_spend(mu.get('spend'), mu.get('resent'))
+        if top:
+            parts.append('%d%% of the resent context went to %s' % (top[1], SPEND_WORDS.get(top[0], top[0])))
         if lim:
             for key, label in (('five_hour', '5-hour'), ('seven_day', '7-day')):
                 w = lim.get(key) or {}

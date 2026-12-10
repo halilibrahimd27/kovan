@@ -192,6 +192,8 @@ const TX = {
   aboutFin: ['Kullanım pencerelerini izler, sınıra gelince ekibi molaya çıkarır; harcamanın hangi role ve kaç isteğe gittiğini söyler.', 'Watches the usage windows and sends the crew on a break near the limit; says which role the spending goes to and in how many requests.'],
   aboutMuh: ['Her rolün tur ve token kaydını tutar.', 'Keeps every role’s turns and tokens.'],
   aboutCat: ['Görevi: ofisi denetlemek. Bazen klavyelerin yanında, çoğu zaman koltukta uyur.', 'Job: inspecting the office. Sometimes by a keyboard, mostly asleep on the sofa.'],
+  econWhere: ['Bağlam', 'Context'], sp_search: ['arama', 'searches'], sp_read: ['yazdırma', 'printing'], sp_edit: ['düzenleme', 'edits'],
+  sp_run: ['komut', 'commands'], sp_agent: ['alt ajan', 'subagents'], sp_web: ['web', 'web'], sp_mixed: ['toplu', 'batched'], sp_other: ['diğer', 'other'],
   econTop: ['En büyük pay', 'Largest share'], econTrips: ['istek/tur', 'requests/turn'], econRead: ['okuma', 'reads'],
   econPar: ['paralel', 'parallel'], econNone: ['istek sayısı henüz ölçülmedi', 'requests not measured yet'],
   econTip: ['Okumalar çoğunlukla tek tek yapılıyor; her istek bütün bağlamı yeniden gönderir. Roller okumalarını tek adımda toplamaya yönlendiriliyor; etkisi burada görünecek.',
@@ -1238,6 +1240,10 @@ function spendRows(fin) {
       const read = Math.round(100 * (u.read_trips || 0) / u.trips), par = Math.round(100 * (u.parallel_trips || 0) / u.trips);
       out += raw('', Math.round(u.trips / u.measured) + ' ' + t('econTrips') + ' · ' + t('econRead') + ' %' + read + ' · ' + t('econPar') + ' %' + par);
       if (read >= 50 && par < 25) tip = true;
+      if (u.spend && u.resent) {          // where the resent context went (0.21): the three largest kinds
+        const kinds = Object.entries(u.spend).sort((a, b) => b[1][1] - a[1][1]).slice(0, 3);
+        out += raw('', t('econWhere') + ': ' + kinds.map(([k, x]) => t('sp_' + k) + ' %' + Math.round(100 * x[1] / u.resent)).join(' · '));
+      }
     } else out += raw('', t('econNone'));
     if (v.budget) out += raw('', budgetText(v.budget));
   }

@@ -41,7 +41,8 @@ class TripTests(unittest.TestCase):
         economy.count_trip(trips, 'm2', 'Edit', {'file_path': 'a'})
         economy.count_trip(trips, 'm3', 'Grep', {'pattern': 'x'})
         economy.count_trip(trips, None, 'Grep', {'pattern': 'y'})          # no id: its own request
-        self.assertEqual(economy.trip_stats(trips), {'trips': 4, 'tools': 5, 'read': 3, 'parallel': 1})
+        stats = economy.trip_stats(trips)
+        self.assertEqual({k: stats[k] for k in ('trips', 'tools', 'read', 'parallel')}, {'trips': 4, 'tools': 5, 'read': 3, 'parallel': 1})
         self.assertIsNone(economy.trip_stats({}))
 
     def test_the_count_is_bounded(self):
@@ -49,18 +50,49 @@ class TripTests(unittest.TestCase):
         for i in range(30):
             economy.count_trip(trips, 'm%d' % i, 'Read', {}, limit=10)
         economy.count_trip(trips, 'm0', 'Read', {}, limit=10)              # a known request still counts its calls
-        self.assertEqual(economy.trip_stats(trips), {'trips': 10, 'tools': 11, 'read': 10, 'parallel': 1})
+        stats = economy.trip_stats(trips)
+        self.assertEqual({k: stats[k] for k in ('trips', 'tools', 'read', 'parallel')}, {'trips': 10, 'tools': 11, 'read': 10, 'parallel': 1})
 
     def test_a_session_counts_the_requests_of_its_turn(self):
         s = server.ManagedSession('t-trips', 'trips', False, '/tmp')
-        def tool(mid, name, inp):
-            s.handle({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'name': name, 'input': inp}]}})
-        tool('m1', 'Bash', {'command': 'sed -n 1,5p a.py'})
-        tool('m1', 'Read', {'file_path': '/tmp/b'})
-        tool('m2', 'Edit', {'file_path': '/tmp/b'})
+        def tool(mid, name, inp, ctx):
+            s.handle({'type': 'assistant', 'message': {'id': mid, 'content': [{'type': 'tool_use', 'name': name, 'input': inp}],
+                                                       'usage': {'input_tokens': 2, 'cache_read_input_tokens': ctx - 12,
+                                                                 'cache_creation_input_tokens': 10}}})
+        tool('m1', 'Bash', {'command': 'sed -n 1,5p a.py'}, 1000)
+        tool('m1', 'Read', {'file_path': '/tmp/b'}, 1000)
+        tool('m2', 'Edit', {'file_path': '/tmp/b'}, 1500)
         s.handle({'type': 'assistant', 'parent_tool_use_id': 'x',                 # a subagent's call is not the role's
                   'message': {'id': 'm9', 'content': [{'type': 'tool_use', 'name': 'Read', 'input': {}}]}})
-        self.assertEqual(economy.trip_stats(s.turn_trips), {'trips': 2, 'tools': 3, 'read': 1, 'parallel': 1})
+        self.assertEqual(economy.trip_stats(s.turn_trips), {'trips': 2, 'tools': 3, 'read': 1, 'parallel': 1, 'context': 2500,
+                                                            'spend': {'read': [1, 1000], 'edit': [1, 1500]}})
+
+    def test_what_a_call_did(self):
+        for name, cmd, kind in (('Grep', None, 'search'), ('Glob', None, 'search'), ('Read', None, 'read'),
+                                ('Edit', None, 'edit'), ('Write', None, 'edit'), ('Agent', None, 'agent'),
+                                ('WebFetch', None, 'web'), ('TodoWrite', None, 'other'),
+                                ('Bash', 'cd /w && rg -n foo src | head', 'search'), ('Bash', 'git grep -n x -- src', 'search'),
+                                ('Bash', 'sed -n 1,80p a.java; grep -n x b.java', 'search'), ('Bash', 'ls -la src', 'search'),
+                                ('Bash', 'sed -n 10,20p a.py', 'read'), ('Bash', 'git diff --cached --stat', 'read'),
+                                ('Bash', "sed -i '' 's/a/b/' x", 'edit'), ('Bash', 'echo hi > out.txt', 'edit'),
+                                ('Bash', "python3 - <<'EOF'\np='a'\nopen(p,'w').write('x')\nEOF", 'edit'),
+                                ('Bash', 'make ci 2>&1 | tail -5', 'run'), ('Bash', 'PATH="$HOME/bin:$PATH" make test', 'run'),
+                                ('Bash', 'docker compose ps 2>/dev/null', 'run')):
+            self.assertEqual(economy.call_kind(name, {'command': cmd} if cmd else {}), kind, (name, cmd))
+
+    def test_where_the_resent_context_goes(self):
+        trips = {}
+        usage = lambda ctx: {'input_tokens': 1, 'cache_read_input_tokens': ctx - 1}
+        economy.count_trip(trips, 'a', 'Read', {}, usage=usage(100))
+        economy.count_trip(trips, 'a', 'Grep', {}, usage=usage(100))       # one request, two kinds: batched
+        economy.count_trip(trips, 'b', 'Grep', {}, usage=usage(300))
+        economy.count_trip(trips, 'c', 'Grep', {}, usage=None)             # no token counts: the request still counts
+        stats = economy.trip_stats(trips)
+        self.assertEqual(stats['spend'], {'mixed': [1, 100], 'search': [2, 300]})
+        self.assertEqual(stats['context'], 400)
+        self.assertEqual(economy.top_spend(stats['spend']), ('search', 75))
+        self.assertIsNone(economy.top_spend({}))
+        self.assertEqual(economy.trip_stats({'x': [1, True]})['spend'], {})   # a record from before 0.21
 
 
 if __name__ == '__main__':

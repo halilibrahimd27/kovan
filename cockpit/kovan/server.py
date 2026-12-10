@@ -1284,7 +1284,7 @@ class ManagedSession:
         self.last_usage = None                  # tokens of the last finished turn (crews add them up)
         self.last_meta = None                   # per-model tokens and turn count of the last finished turn (crew trace)
         self.turn_tools = []                    # the tool calls of the current turn (crews measure what a role read)
-        self.turn_trips = {}                    # message id -> [tool calls, all read-only] (economy.count_trip)
+        self.turn_trips = {}                    # message id -> [tool calls, all read-only, context, kind] (economy.count_trip)
         self.status = 'starting'
         self.permissions = collections.OrderedDict()
         self.streaming = ''
@@ -1501,7 +1501,8 @@ class ManagedSession:
                     self.tool = {'text': tool_label(b.get('name', ''), b.get('input')), 'name': b.get('name')}
                     self.publish('tool', tool=self.tool)
                     inp = b.get('input') or {}
-                    economy.count_trip(self.turn_trips, (d.get('message') or {}).get('id'), b.get('name'), inp)
+                    economy.count_trip(self.turn_trips, (d.get('message') or {}).get('id'), b.get('name'), inp,
+                                       usage=(d.get('message') or {}).get('usage'))
                     if len(self.turn_tools) < 400:
                         self.turn_tools.append({'name': b.get('name'), 'input': {
                             k: str(inp[k])[:2000] for k in ('file_path', 'command', 'path', 'pattern') if inp.get(k)}})

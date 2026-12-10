@@ -568,6 +568,11 @@ dialog.palette{padding:0;width:min(640px,94vw);top:12vh;margin-top:0;overflow:hi
 .days{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.days label{display:inline-flex!important;align-items:center;gap:3px;font-size:12px;margin:0!important}
 .usage table{width:100%;border-collapse:collapse;font-size:12.5px}.usage th{color:var(--faint);font-weight:500;text-align:right;padding:8px 10px 4px}
 .usage td{text-align:right;padding:5px 10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.usage th:first-child,.usage td:first-child{text-align:left}
+.spend{padding:6px 12px 2px;border-top:1px solid var(--line)}.sp-h{font-size:12px;color:var(--muted);margin:4px 0 6px}.sp-h small{display:block;color:var(--faint);margin-top:1px}
+.sp-row{display:grid;grid-template-columns:92px 1fr 52px;gap:8px;align-items:center;font-size:12px;margin:3px 0}.sp-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sp-t{text-align:right;color:var(--faint);font-variant-numeric:tabular-nums}
+.sp-bar{display:flex;height:9px;border-radius:5px;overflow:hidden;background:var(--line)}.sp-bar i{display:block;min-width:2px}
+.sp-leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--muted);margin:6px 0 2px}.sp-leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.sp-search{background:#d9a03f}.sp-read{background:#5b8def}.sp-edit{background:#3fae7a}.sp-run{background:#9b6fd8}.sp-agent{background:#2bb3b8}.sp-web{background:#d9668f}.sp-mixed{background:#8a9bb0}.sp-other{background:#6f6f6f}
 .usage tfoot td{font-weight:650}.usage .note{font-size:12px;color:var(--faint);padding:8px 12px;line-height:1.5}.usage{overflow-x:auto}.usage th,.usage td{padding-left:7px;padding-right:7px}
 .ms-u{font-size:11px;color:var(--faint);white-space:nowrap}
 .section .link{font-size:12px;font-weight:500;margin-left:8px}
@@ -879,7 +884,8 @@ const TR={
   'Plan approved by':'Planı onaylayan','the advisor (you only watch)':'danışman (sen izlersin)','you':'sen','Replan':'Yeniden planlama','after every milestone':'her kilometre taşından sonra',
   'Share':'Pay','Approximate share of what this crew used of your limits: output weighs most, cache reads least.':'Bu ekibin sınırlarından kullandığının yaklaşık payı: çıktı en ağır, önbellekten okunan en hafif sayılır.',
   'The Planner reviews every milestone (otherwise only one that needed another attempt)':'Planlayıcı her kilometre taşını değerlendirsin (kapalıysa yalnız yeniden deneme gerekenleri)',
-  'Usage':'Kullanım','Turns':'Tur','Output':'Çıktı','Input':'Girdi','Cache read':'Önbellekten','Context':'Bağlam','Time':'Süre','Total':'Toplam','Planning':'Planlama','output':'çıktı','sessions':'oturum',
+  'Usage':'Kullanım','Where the resent context goes':'Yeniden gönderilen bağlam nereye gidiyor','every request resends the role’s whole context; requests grouped by what they did':'her istek rolün bütün bağlamını yeniden gönderir; istekler ne yaptıklarına göre gruplandı',
+  'Searches':'Arama','Printing files':'Dosya yazdırma','Edits':'Düzenleme','Commands':'Komut','Subagents':'Alt ajan','Batched':'Toplu','request':'istek','requests':'istek','Turns':'Tur','Output':'Çıktı','Input':'Girdi','Cache read':'Önbellekten','Context':'Bağlam','Time':'Süre','Total':'Toplam','Planning':'Planlama','output':'çıktı','sessions':'oturum',
   'Weekly usage window':'Haftalık kullanım penceresi','Tokens this milestone: output · weekly usage window':'Bu kilometre taşının tokenları: çıktı · haftalık kullanım penceresi',
   'Context is the size of a role’s last request; fresh sessions keep it small. Cache reads count far less toward the limits than new input.':'Bağlam, rolün son isteğinin büyüklüğüdür; taze oturumlar onu küçük tutar. Önbellekten okunan, sınırlara yeni girdiden çok daha az sayılır.',
   'Models':'Modeller','Fresh sessions':'Taze oturumlar','every milestone':'her kilometre taşında','Working hours':'Mesai saatleri','Weekly pause':'Haftalık duraklama','Web':'Web','every role':'her rol',
@@ -2004,6 +2010,15 @@ function renderCrews(){
 /* ---- usage and project settings (crew page) */
 function until(ms){const d=ms-Date.now();if(d<=0)return LANG==='tr'?'şimdi':'now';return LANG==='tr'?dur(d)+' sonra':'in '+dur(d);}
 function fmtAt(ms){try{return new Date(ms).toLocaleString(LANG==='tr'?'tr-TR':'en-GB',{weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});}catch(e){return clock(ms);}}
+// Where the resent context goes (economy.call_kind): every request resends the role's whole context, so a request costs
+// its context size whatever it asked for; grouping the requests by what they did shows which habit the tokens pay for.
+const SPEND_KINDS=[['search','Searches'],['read','Printing files'],['edit','Edits'],['run','Commands'],['agent','Subagents'],['web','Web'],['mixed','Batched'],['other','Other']];
+function spendHTML(roles){const rows=roles.filter(([,r])=>r.spend&&r.resent);if(!rows.length)return'';
+  const all={};let total=0;rows.forEach(([,r])=>{Object.entries(r.spend).forEach(([k,v])=>{all[k]=(all[k]||[0,0]);all[k][0]+=v[0];all[k][1]+=v[1];total+=v[1];});});
+  const bar=(sp,tot)=>SPEND_KINDS.filter(([k])=>sp[k]&&sp[k][1]).map(([k,l])=>'<i class="sp-'+k+'" style="flex:'+sp[k][1]+'" title="'+esc(tt(l)+': '+sp[k][0]+' '+tt(sp[k][0]===1?'request':'requests')+' · '+tok(sp[k][1])+' (%'+Math.round(100*sp[k][1]/(tot||1))+')')+'"></i>').join('');
+  return '<div class="spend"><div class="sp-h">'+esc(tt('Where the resent context goes'))+' <small>'+esc(tt('every request resends the role’s whole context; requests grouped by what they did'))+'</small></div>'+
+    rows.map(([k,r])=>'<div class="sp-row"><span class="sp-l">'+esc(roleName(k))+'</span><span class="sp-bar">'+bar(r.spend,r.resent)+'</span><span class="sp-t">'+tok(r.resent)+'</span></div>').join('')+
+    '<div class="sp-leg">'+SPEND_KINDS.filter(([k])=>all[k]&&all[k][1]).map(([k,l])=>'<span><i class="sp-'+k+'"></i>'+esc(tt(l))+' %'+Math.round(100*all[k][1]/(total||1))+'</span>').join('')+'</div></div>';}
 function usageHTML(c){const u=c.usage||{},roles=Object.entries(u.roles||{}),pl=u.planning||{};if(!roles.length)return'';
   // Usage limits follow roughly the price of tokens: output weighs most, new or cache-written input next, cache reads least.
   const load=r=>(r.in||0)+1.25*(r.cache_write||0)+0.1*(r.cache_read||0)+5*(r.out||0);
@@ -2012,7 +2027,7 @@ function usageHTML(c){const u=c.usage||{},roles=Object.entries(u.roles||{}),pl=u
   const row=(label,r,ctx)=>'<tr title="'+esc(tt('Input')+' '+tok((r.in||0)+(r.cache_write||0))+' · '+tt('Cache read')+' '+tok(r.cache_read||0))+'"><td>'+label+'</td><td>'+(r.turns||0)+'</td><td>'+tok(r.out||0)+'</td><td>'+tok(r.cache_read||0)+'</td><td>'+(ctx?tok(ctx):'—')+'</td><td>'+dur(r.ms||0)+'</td><td><b>%'+Math.round(100*load(r)/all)+'</b></td></tr>';
   const week=u.week_start!=null&&u.week_now!=null?tt('Weekly usage window')+': %'+u.week_start+' → %'+u.week_now:'';
   return '<h2 class="section">Usage</h2><div class="box usage"><table><thead><tr><th>Role</th><th>Turns</th><th>Output</th><th>Cache read</th><th>Context</th><th>Time</th><th title="'+esc(tt('Approximate share of what this crew used of your limits: output weighs most, cache reads least.'))+'">Share</th></tr></thead><tbody>'+
-    roles.map(([k,r])=>row(esc(roleName(k)),r,(u.context||{})[k])).join('')+'</tbody><tfoot>'+row(tt('Total'),sum,null)+'</tfoot></table>'+
+    roles.map(([k,r])=>row(esc(roleName(k)),r,(u.context||{})[k])).join('')+'</tbody><tfoot>'+row(tt('Total'),sum,null)+'</tfoot></table>'+spendHTML(roles)+
     '<div class="note">'+(pl.turns?esc(tt('Planning'))+': '+tok(pl.out||0)+' '+esc(tt('output'))+' · ':'')+esc(String(u.sessions||0))+' '+esc(tt('sessions'))+(week?' · '+esc(week):'')+'<br>'+esc(tt('Context is the size of a role’s last request; fresh sessions keep it small. Cache reads count far less toward the limits than new input.'))+'</div></div>';}
 // What a plan is likely to cost (crew.price): "6 milestones ≈ 2.0 five-hour windows, about 18% of the week (…)"
 function costText(e){const tr=LANG==='tr',n=e.milestones,pct=n*e.per_milestone,w=String(e.windows);

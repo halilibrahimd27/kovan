@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.0 — 2026-12-10
+
+**Where the tokens go**
+- Every request a role makes resends its whole context. kovan now adds up that resent context per kind of request:
+  searches, printing files, edits, commands, subagents, the web, batched requests (token counts from the stream; no
+  transcript, no prompt change). It goes to the trace (`trips.context`, `trips.spend`), the role's and the milestone's
+  usage (`resent`, `spend`), the finance line after each milestone (the largest share), a bar per role on the crew
+  page and the three largest kinds on the Finance desk in the office.
+
 ## 0.20.0 — 2026-12-10
 
 **Structured hand-off**

@@ -1014,7 +1014,8 @@ class LeanCrewTests(CrewTestCase):
         c = self.new()
         dev = self.to_developer(c, n=1)
         dev.last_usage = {'in': 1, 'out': 100, 'cache_read': 9000, 'cache_write': 10, 'ms': 1, 'context': 9000}
-        dev.turn_trips = {'m1': [1, True], 'm2': [3, True], 'm3': [1, False], 'm4': [1, True]}
+        dev.turn_trips = {'m1': [1, True, 4000, 'search'], 'm2': [3, True, 5000, 'mixed'], 'm3': [1, False, 6000, 'edit'],
+                          'm4': [1, True, 5000, 'search']}
         dev.reply(fenced({'status': 'done', 'summary': 'ok'}))
         self.drive(c, self.waiting_on(c, 'reviewer'))
         rev = self.role(c, 'reviewer')
@@ -1025,14 +1026,20 @@ class LeanCrewTests(CrewTestCase):
         self.assertEqual({k: roles['developer'][k] for k in ('turns', 'measured', 'trips', 'read_trips', 'parallel_trips')},
                          {'turns': 1, 'measured': 1, 'trips': 4, 'read_trips': 3, 'parallel_trips': 1})
         self.assertNotIn('trips', roles['reviewer'])
+        self.assertEqual(roles['developer']['spend'], {'search': [2, 9000], 'mixed': [1, 5000], 'edit': [1, 6000]})
+        self.assertEqual(roles['developer']['resent'], 20000)
         self.assertEqual(c['plan']['milestones'][0]['usage']['trips'], 4)
-        self.assertTrue(any('4 requests with tools, 75% of them only reads' in b['text'] for b in c['board']))
+        self.assertTrue(any('4 requests with tools, 75% of them only reads; 45% of the resent context went to searches' in b['text']
+                            for b in c['board']))
         with open(os.path.join(self.state, 'traces', c['id'] + '.jsonl')) as f:
             turns = [json.loads(l) for l in f if '"turn"' in l]
         dev_turn = next(t for t in turns if t['kind'] == 'turn' and t['role'] == 'developer')
-        self.assertEqual(dev_turn['trips'], {'trips': 4, 'tools': 6, 'read': 3, 'parallel': 1})
-        self.assertEqual(crew.localize({'options': {'lang': 'tr'}}, '2 role turns so far; 4 requests with tools, 75% of them only reads.'),
-                         'Şu ana kadar 2 rol turu; araçlı 4 istek, yalnız okuma: %75.')
+        self.assertEqual(dev_turn['trips'], {'trips': 4, 'tools': 6, 'read': 3, 'parallel': 1, 'context': 20000,
+                                             'spend': {'search': [2, 9000], 'mixed': [1, 5000], 'edit': [1, 6000]}})
+        self.assertEqual(crew.localize({'options': {'lang': 'tr'}}, '2 role turns so far; 4 requests with tools, 75% of them only reads; '
+                                                                   '45% of the resent context went to searches.'),
+                         'Şu ana kadar 2 rol turu; araçlı 4 istek, yalnız okuma: %75; yeniden gönderilen bağlamın %45 kadarı '
+                         'aramalara gitti.')
 
     def test_turkish_lines(self):
         tr = {'options': {'lang': 'tr'}}
