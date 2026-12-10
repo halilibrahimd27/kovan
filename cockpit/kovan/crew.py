@@ -2261,10 +2261,13 @@ class Crews:
             # The advisor's reading of the plan was lost (kovan restarted, or you paused the crew while it read).
             return self.run_background(crew, 'advisor', self.do_advise, None)
         if crew.get('unblock'):
-            u = crew.pop('unblock')
+            # Kept until the advisor has answered: a reading lost to a restart or a pause is asked again.
+            u = crew['unblock']
             m = next((x for x in (crew.get('plan') or {}).get('milestones') or [] if x['id'] == u['milestone']), None)
             if phase == 'blocked' and m:
                 return self.run_background(crew, 'advisor', self.do_unblock, dict(m, blocker=u['blocker']))
+            if phase != 'paused':
+                crew.pop('unblock')
         if phase == 'paused' and crew.get('resume_at') and now_ms() >= crew['resume_at']:
             kind = crew.get('pause_kind') or 'quota'
             crew.update(phase=crew.get('paused_from') or 'planning', reason=None, resume_at=None, paused_from=None,
@@ -2820,7 +2823,7 @@ class Crews:
         m['unblocks'] = m.get('unblocks', 0) + 1
         crew['unblock'] = {'milestone': m['id'], 'blocker': server.clip(blocker, 4000)}   # the next step asks the advisor
         self.say(crew, 'kovan', 'Asking %s about the blocker before it comes to you (%d of %d).' % (
-            crew['options']['advisor']['name'], m['unblocks'], UNBLOCK_ROUNDS), to='advisor', milestone=m['id'], save=False)
+            crew['options']['advisor']['name'], m['unblocks'], UNBLOCK_ROUNDS), to='advisor', milestone=m['id'])
         return True
 
     def unblock_task(self, crew, m):
@@ -2856,7 +2859,10 @@ class Crews:
             if sid:
                 crew.setdefault('past', []).append({'role': 'advisor', 'sid': sid, 'milestone': m['id']})
             if crew['phase'] != 'blocked':
-                return self.save(crew)                  # you answered the blocker meanwhile
+                if crew['phase'] != 'paused':
+                    crew.pop('unblock', None)
+                return self.save(crew)                  # you answered the blocker meanwhile (or paused: asked again)
+            crew.pop('unblock', None)
             data = extract_json(text or '') or {}
             decision = str(data.get('decision') or '').lower()
             note = server.clip(str(data.get('note') or '').strip(), 4000)

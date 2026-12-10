@@ -669,6 +669,26 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual([f for f in os.listdir(os.path.join(sim.state, 'crews')) if f.startswith(cid)], [])
         self.assertNotIn(cid, SimCrews(sim, sim.state).items)
 
+    def test_a_restart_while_the_advisor_reads_a_blocker_asks_it_again(self):
+        # The blocker went to you instead: the request was taken off the crew before the advisor had answered.
+        sim = self.sim(approver='advisor', advisor={'name': 'Advisor'}, plan_approval=True)
+        sim.script['develop'] = [fenced({'status': 'blocked', 'summary': 'stuck', 'blocker': 'which port?'})]
+        sim.script['plan'] = [fenced({'summary': 'One step.', 'milestones': [{'title': 'Step 1', 'goal': 'x'}]})] * 4
+        sim.run(sim.clock.t + DAY, stop=lambda c: (c.get('wait') or {}).get('step') == 'develop')
+        sim.hold = 'crew-advisor'
+        sim.run(sim.clock.t + DAY, stop=lambda c: c['phase'] == 'blocked' and sim.jobs.queue)
+        self.assertEqual(sim.crew['unblock']['blocker'], 'which port?')
+        sim.restart()
+        sim.hold = None
+        asked = []
+        sim.advise = lambda advisor, prompt, crew_dir, info=None: (asked.append(prompt), (fenced(
+            {'decision': 'retry', 'note': 'use 8080'}), None, ''))[1]
+        with mock.patch.object(crew, 'advise', sim.advise):
+            sim.run(sim.clock.t + HOUR, stop=lambda c: c['phase'] == 'building')
+        self.assertEqual(sim.crew['phase'], 'building')
+        self.assertIn('which port?', asked[0])
+        self.assertNotIn('unblock', sim.crew)
+
     def test_stopping_a_paused_crew_clears_the_pause(self):
         sim = self.sim(start_at=int((local(0, '10:00', BASE) + 3 * HOUR) * 1000))
         self.assertEqual(sim.crew['pause_kind'], 'scheduled')
