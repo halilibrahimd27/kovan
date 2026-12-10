@@ -1505,7 +1505,7 @@ class Crews:
         self.busy = {}          # crew id -> background operation name (check, commit…)
         self.retrying = set()   # crew ids whose unpushed commits are being pushed again
         self.role_index = {}
-        self.inline_board = set()   # crews whose JSON still holds the board (before 0.12.3): moved out on their next save
+        self.inline_board = set()   # crews whose JSON still holds the board (an earlier kovan): moved out on their next save
         if not read_only and os.path.isdir(self.dir):
             for name in sorted(os.listdir(self.dir)):
                 if name.endswith('.json'):
@@ -1592,7 +1592,7 @@ class Crews:
             server.log('could not write the board of crew %s: %s' % (crew['id'], e))
 
     def load_board(self, crew):
-        """The crew's recent board from its board file. A JSON from before 0.12.3 still holds its board: it is kept as
+        """The crew's recent board from its board file. A JSON an earlier kovan wrote still holds its board: it is kept as
         it is (plus any line the board file got after it) and moved to the board file on the next save."""
         path = self.board_path(crew['id'])
         tail, size, whole = read_tail(path, BOARD_LIMIT)
@@ -1799,11 +1799,12 @@ class Crews:
                 if s and s.status == 'working':
                     self.interrupt_active(crew)
                     crew['wait'] = dict(wait, resume=True)
-                crew.update(paused_from=phase, phase='paused', reason='paused by you', resume_at=None, pause_kind=None)
+                crew.update(paused_from=phase, phase='paused', reason='paused by you', resume_at=None, pause_kind=None,
+                            paused_reason=crew.get('reason'))   # what a waiting crew waits for comes back on resume
                 self.say(crew, 'you', 'Pause.', kind='decision')
             elif action == 'resume' and phase == 'paused':
-                crew.update(phase=crew.get('paused_from') or 'planning', reason=None, resume_at=None, paused_from=None,
-                            pause_kind=None)
+                crew.update(phase=crew.get('paused_from') or 'planning', reason=crew.pop('paused_reason', None),
+                            resume_at=None, paused_from=None, pause_kind=None)
                 self.say(crew, 'you', 'Resume.', kind='decision')
             elif action == 'rename':
                 self.rename(crew, name if name is not None else feedback)
@@ -2239,13 +2240,13 @@ class Crews:
         resumes into the new phase — unless the step blocked it or finished the goal, which needs you anyway."""
         held = crew['phase']
         if held == 'stopped' or (held == 'paused' and phase not in ('blocked', 'done')):
-            fields.pop('reason', None)
+            reason = fields.pop('reason', None)
             crew.update(fields)
             if held == 'paused':
-                crew['paused_from'] = phase
+                crew.update(paused_from=phase, paused_reason=reason)
             return
         if held == 'paused':
-            crew.update(paused_from=None, pause_kind=None, resume_at=None)
+            crew.update(paused_from=None, pause_kind=None, resume_at=None, paused_reason=None)
         crew.update(fields, phase=phase)
 
     def step(self, crew):
@@ -2254,6 +2255,9 @@ class Crews:
         if phase == 'done' and self.wants_next(crew):
             crew['next_asked'] = goal_key(crew)
             return self.run_background(crew, 'advisor', self.do_next_goal, None)
+        if phase == 'plan_review' and crew.get('advising'):
+            # The advisor's reading of the plan was lost (kovan restarted, or you paused the crew while it read).
+            return self.run_background(crew, 'advisor', self.do_advise, None)
         if crew.get('unblock'):
             u = crew.pop('unblock')
             m = next((x for x in (crew.get('plan') or {}).get('milestones') or [] if x['id'] == u['milestone']), None)
@@ -2601,7 +2605,7 @@ class Crews:
         if crew['options']['plan_approval']:
             advisor = crew['options'].get('advisor')
             if advisor and (self.advisor_approves(crew) or not crew.get('advised')):
-                crew.update(phase='plan_review', reason='the advisor is reading the plan', advised=True)
+                crew.update(phase='plan_review', reason='the advisor is reading the plan', advised=True, advising=True)
                 self.say(crew, 'kovan', 'Asking %s to review the plan before you approve it.' % advisor['name'], to='advisor')
                 return self.run_background(crew, 'advisor', self.do_advise, None)
             crew.update(phase='plan_review', reason='approve the plan')
@@ -2700,7 +2704,10 @@ class Crews:
             else:
                 self.say(crew, 'kovan', 'The advisor could not review the plan: %s' % err, save=False)
             if crew['phase'] != 'plan_review':
+                if crew['phase'] != 'paused':
+                    crew['advising'] = False    # you decided meanwhile; after a pause the advisor reads it again
                 return self.save(crew)
+            crew['advising'] = False
             if text and self.advisor_approves(crew):
                 return self.advisor_decides(crew, text)
             crew['reason'] = 'approve the plan'
@@ -3539,6 +3546,8 @@ def check_invariants(crew, before=None):
             out.append('paused by you, yet resume_at is set')
     elif crew.get('pause_kind') or crew.get('resume_at'):
         out.append('%s with a pause left over (%s, resume_at %s)' % (phase, crew.get('pause_kind'), crew.get('resume_at')))
+    if phase in WAITING_ON_YOU and not crew.get('reason'):
+        out.append('%s without a reason (what it waits for)' % phase)
     wait = crew.get('wait')
     if wait:
         held = phase == 'paused' and crew.get('paused_from') in WORKING

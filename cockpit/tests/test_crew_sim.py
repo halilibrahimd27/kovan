@@ -243,6 +243,7 @@ class Sim:
         manager = SimManager(self)
         for target, name, value in ((crew, 'time', self.clock), (server, 'time', self.clock), (trace, 'time', self.clock),
                                     (crew, 'threading', self.jobs), (crew, 'git', self.git), (crew, 'scout_run', None),
+                                    (crew, 'advise', self.advise),
                                     (ci, 'push', self.push), (ci, 'snapshot', lambda d, n: None),
                                     (ci, 'prepare', self.prepare), (ci, 'remote_url', lambda d: None),
                                     (server, 'MANAGER', manager), (server, 'STORE', FakeStore()),
@@ -268,6 +269,18 @@ class Sim:
         ok = self.push_ok()
         self.pushes.append((self.clock.t, ok))
         return (True, '') if ok else (False, 'remote: connection refused')
+
+    def advise(self, advisor, prompt, crew_dir, info=None):
+        """The advisor (a `claude -p` run in real life): approves or revises plans, answers blockers, picks a next goal."""
+        r = self.rng.random()
+        if 'review its plan' in prompt:
+            return fenced({'verdict': 'approve' if r < 0.7 else 'changes', 'changes': ['smaller steps']}), None, ''
+        if 'is blocked' in prompt:
+            return fenced({'decision': 'retry' if r < 0.6 else 'human', 'note': 'try the other way'}), None, ''
+        if 'has finished its goal' in prompt:
+            return fenced({'next': r < 0.5, 'goal': 'The next goal.', 'branch': 'kovan/next-%d' % self.ticks,
+                           'reason': 'roadmap'}), None, ''
+        return '', None, 'unknown question'
 
     def turn_seconds(self, s):
         role = self.role_of(s)
@@ -369,6 +382,22 @@ class Sim:
         self.crews.tick()
         self.check('tick')
         self.run_jobs()
+        self.watch()
+
+    def watch(self):
+        """Liveness: a crew that should be working (or whose advisor should be deciding) never sits for hours with
+        nothing running — no role turn, no background step, no new boardroom line."""
+        c = self.crew
+        board = len(c['board']) and c['board'][-1]['id']
+        busy = self.jobs.queue or any(s.status == 'working' for s in server.MANAGER.sessions.values())
+        if busy or board != getattr(self, '_last_board', None) or c['phase'] != getattr(self, '_last_phase', None):
+            self._last_board, self._last_phase, self._active = board, c['phase'], self.clock.t
+            return
+        expected = c['phase'] in crew.WORKING or (c['phase'] == 'plan_review' and (
+            c.get('advising') or c.get('reason') == 'the advisor is reading the plan'))
+        if expected and self.clock.t - self._active > 3 * HOUR:
+            self.test.fail('stuck: %s / %s since %s with nothing running (%s)' % (
+                c['phase'], c.get('step'), _time.strftime('%d %H:%M', _time.localtime(self._active)), c.get('reason')))
 
     def run(self, until_t, stop=None):
         while self.clock.t < until_t:
@@ -425,6 +454,7 @@ class InvariantTests(unittest.TestCase):
                               ({'phase': 'plan_review', 'wait': {'role': 'planner', 'step': 'plan'}}, 'waiting for a role'),
                               ({'current': 5}, 'outside the plan'),
                               ({'git': {'unpushed': -1}}, 'unpushed'),
+                              ({'phase': 'blocked'}, 'without a reason'),
                               ({'phase': 'done'}, 'work left')):
             broken = crew.check_invariants(dict(ok, **change))
             self.assertTrue(any(words in b for b in broken), (change, broken))
@@ -435,7 +465,8 @@ class InvariantTests(unittest.TestCase):
         later = dict(ok, notes=[{'ts': 1, 'text': 'x', 'delivered': False}])
         self.assertEqual(crew.check_invariants(later, before),
                          ['moved from paused to building', '1 delivered note(s) became undelivered'])
-        self.assertEqual(crew.check_invariants(dict(ok, phase='milestone_review'), crew.invariant_state(dict(ok, phase='planning'))),
+        self.assertEqual(crew.check_invariants(dict(ok, phase='milestone_review', reason='continue to the next milestone'),
+                                               crew.invariant_state(dict(ok, phase='planning'))),
                          ['moved from planning to milestone_review'])
 
 
@@ -521,6 +552,36 @@ class RegressionTests(unittest.TestCase):
         self.assertEqual(len(replans), 1)
         self.assertIn('Record the follow-ups.', replans[0])
         self.assertEqual(sim.deliveries['Record the follow-ups.'], 1)
+
+    def advised(self):
+        sim = self.sim(approver='advisor', advisor={'name': 'Advisor'}, plan_approval=True)
+        self.hold_until_job(sim, 'crew-advisor')
+        self.assertEqual((sim.crew['phase'], sim.crew['reason']), ('plan_review', 'the advisor is reading the plan'))
+        return sim
+
+    def test_a_restart_while_the_advisor_reads_the_plan_asks_it_again(self):
+        # The advisor's reading died with kovan and nothing asked again: the plan sat in review, the operator only watching.
+        sim = self.advised()
+        sim.restart()
+        self.assertTrue(sim.run(sim.clock.t + 2 * HOUR, stop=lambda c: c['phase'] == 'building'))
+
+    def test_a_pause_while_the_advisor_reads_the_plan_asks_it_again_on_resume(self):
+        sim = self.advised()
+        sim.act('pause')
+        sim.run_jobs()                                                # the answer comes while the crew is paused
+        self.assertEqual((sim.crew['phase'], sim.crew['paused_from']), ('paused', 'plan_review'))
+        sim.act('resume')
+        self.assertTrue(sim.run(sim.clock.t + 2 * HOUR, stop=lambda c: c['phase'] == 'building'))
+
+    def test_a_crew_that_waits_for_you_still_says_why_after_a_pause(self):
+        sim = self.sim()
+        sim.block = 1.0
+        sim.run(sim.clock.t + DAY, stop=lambda c: c['phase'] == 'blocked')
+        reason = sim.crew['reason']
+        self.assertTrue(reason.startswith('Developer needs you: need a decision'))
+        sim.act('pause')
+        sim.act('resume')
+        self.assertEqual((sim.crew['phase'], sim.crew['reason']), ('blocked', reason))
 
     def test_stopping_a_paused_crew_clears_the_pause(self):
         sim = self.sim(start_at=int((local(0, '10:00', BASE) + 3 * HOUR) * 1000))
@@ -637,6 +698,8 @@ class RandomRunTests(unittest.TestCase):
             opts.update(branch='kovan/sim', push=True, push_command='push {branch}')
             fail_until = sim.clock.t + rng.randrange(0, DAY)
             sim.push_ok = lambda: sim.clock.t >= fail_until or rng.random() < 0.3
+        if rng.random() < 0.25:
+            opts.update(approver='advisor', advisor={'name': 'Advisor'}, plan_approval=True, auto_next=rng.random() < 0.5)
         if rng.random() < 0.15:
             opts['start_at'] = int((sim.clock.t + rng.randrange(600, 6 * HOUR)) * 1000)
         c = sim.start(mode='ideas' if rng.random() < 0.1 else 'goal', **opts)
@@ -652,7 +715,7 @@ class RandomRunTests(unittest.TestCase):
             phase = c['phase']
             if phase == 'blocked' and r < 0.3:
                 sim.act('retry' if rng.random() < 0.7 else 'skip')
-            elif phase == 'plan_review' and r < 0.5:
+            elif phase == 'plan_review' and r < 0.5 and not sim.crews.advisor_approves(c):
                 sim.act('approve' if rng.random() < 0.8 else 'revise', 'smaller')
             elif phase == 'milestone_review' and r < 0.5:
                 sim.act('continue')
