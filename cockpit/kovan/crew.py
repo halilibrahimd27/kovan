@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 
-from . import ci, doctor, economy, providers, server, trace
+from . import ci, doctor, economy, providers, server, skills, trace
 from .crew_text import (TR_ROLE, OPTION_TR, _role, TR_LINES, TR_REASONS, PREFLIGHT_TR, PREFLIGHT_REASONS,
     localize_preflight, localize_reason, localize, SEVERITY_TR)  # noqa: F401
 from .policy import (FILE_TOOLS, FREE_TOOLS, WEB_TOOLS, SECRET_FILE, SAFE_COMMAND, QUIET, BENIGN_TAILS, FORBIDDEN,
@@ -73,6 +73,8 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                                             # created before it read the option as off: see structured)
                    'lean_tools': True,      # role sessions get only the tools their job needs and no MCP servers (crews
                                             # created before it read the option as off: see role_tools)
+                   'skills': {},            # role key -> skill names from the library (skills.py); a new crew gets
+                                            # skills.DEFAULTS unless you choose
                    'when_needed': True,     # the Tester and the gates sit out a change to documentation only (sits_out)
                    'routing': True,         # the Planner sizes each milestone; roles without a model of their own get
                                             # one by that size (routed_model). Both off for crews created before.
@@ -85,13 +87,13 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    # role isolation, new crews only (see sandbox_settings): Claude Code's sandbox for the roles' shell
                    'sandbox': False,        # commands — writes only in the workspace, network only to these domains
                    'egress': []}
-COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'egress')
+COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'egress', 'skills')
 # What can change while a crew runs (the rest shapes its branch, pipeline or language).
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
                     'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report',
-                    'when_needed', 'routing'}
+                    'when_needed', 'routing', 'skills'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -227,7 +229,8 @@ def catalog(lang):
                 'block_on': p['block_on']} for k, p in ROLE_PRESETS.items()]
     templates = [{'key': k, 'title': pick(t['title'], lang), 'about': pick(t['about'], lang), 'team': t['team'],
                   'tester': t['tester'], 'needs_code': bool(t.get('needs_code'))} for k, t in TEMPLATES.items()]
-    return {'presets': presets, 'templates': templates}
+    library = [{'name': x['name'], 'description': x['description'], 'source': x['source']} for x in skills.library()]
+    return {'presets': presets, 'templates': templates, 'skills': library, 'skill_defaults': skills.DEFAULTS}
 
 
 # ============================================================================ the general manager's proposal
@@ -321,13 +324,13 @@ def owned(sid):
 def charter(crew, role):
     scout = SCOUT_NOTE if scout_on(crew) and writes_code(crew, role) and providers.provider_of(crew, role) == 'claude' else ''
     if role in CHARTERS:
-        return CHARTERS[role] + ECONOMY + scout
+        return CHARTERS[role] + ECONOMY + scout + skills.note(crew, role)
     r = team_role(crew, role) or {}
     rules = STAGE_RULES.get(r.get('stage'), '')
     if r.get('stage') == 'gate':
         rules = rules % block_text(r.get('block_on'))
     return ('You are the %s of a small autonomous software crew (a Planner, a Developer, a Reviewer and others).\n%s\n%s'
-            % (r.get('title', role), r.get('job', ''), rules)) + ECONOMY + scout
+            % (r.get('title', role), r.get('job', ''), rules)) + ECONOMY + scout + skills.note(crew, role)
 
 
 def pipeline(crew):
@@ -634,6 +637,36 @@ def _effort(value):
     return value
 
 
+def _skill_map(value):
+    """{role: [skill names]} (a list or a comma-separated string per role). Names must look like skill names; whether
+    the library has them is checked when a role starts (skills.for_role leaves out the ones it does not find)."""
+    if value in (None, ''):
+        return {}
+    if not isinstance(value, dict):
+        raise server.KovanError('expected {role: [skill, ...]}')
+    out = {}
+    for role, names in value.items():
+        role = str(role).strip()
+        if not re.match(r'^[a-z0-9_-]{1,40}$', role):
+            raise server.KovanError('invalid role key: %s' % server.clip(role, 40))
+        if isinstance(names, str):
+            names = names.split(',')
+        if not isinstance(names, list):
+            raise server.KovanError('skills of %s must be a list' % role)
+        clean = []
+        for n in names:
+            n = str(n or '').strip()
+            if not n:
+                continue
+            if not skills.NAME_RE.match(n):
+                raise server.KovanError('invalid skill name: %s' % server.clip(n, 60))
+            if n not in clean:
+                clean.append(n)
+        if clean:
+            out[role] = clean[:skills.MAX_SKILLS]
+    return out
+
+
 def _role_map(value, check):
     if value in (None, ''):
         return {}
@@ -733,7 +766,7 @@ def clean_options(options, base):
         raise server.KovanError('invalid crew options')
     for k, fn in (('models', lambda v: _role_map(v, _model)), ('efforts', lambda v: _role_map(v, _effort)),
                   ('hours', _hours), ('allow', _patterns), ('deny', _patterns), ('advisor', _advisor),
-                  ('egress', _domains)):
+                  ('egress', _domains), ('skills', _skill_map)):
         if k in options:
             opts[k] = fn(options[k])
     for k in COMPLEX_OPTIONS:
@@ -1027,6 +1060,8 @@ def role_launch_args(crew, role):
                            'answers with a short digest and file:line references.',
             'prompt': SCOUT_AGENT_PROMPT, 'tools': ['Read', 'Grep', 'Glob'], 'model': scout_model(crew)}},
             separators=(',', ':')))
+    for folder in skills.dirs(crew, role):
+        args.append('--add-dir=' + folder)      # the role reads its skills there without asking
     return args
 
 
@@ -1692,6 +1727,10 @@ class Crews:
         if template not in TEMPLATES:
             raise server.KovanError('unknown template')
         team = clean_team(TEMPLATES[template]['team'] if team is None else team, opts['lang'])
+        given = (options or {}).get('skills')
+        mentioned = set(given) if isinstance(given, dict) else set()     # a role you left empty keeps none
+        opts['skills'] = dict(skills.defaults([r for r in (['tester'] if opts['tester'] else []) + [t['key'] for t in team]
+                                               if r not in mentioned]), **opts['skills'])
         if TEMPLATES[template].get('needs_code') and workspace_listing(directory) in ('(empty)', '(unreadable)'):
             raise server.KovanError('an audit crew needs a folder with code in it')
         if any(c.get('dir') == directory and c['phase'] not in FINISHED for c in self.items.values()):

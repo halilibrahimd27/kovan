@@ -45,6 +45,7 @@ packages = ["kovan", "kovan.static"]
 
 [tool.setuptools.package-data]
 "kovan.static" = ["*.html", "vendor/*.js", "vendor/THREE-LICENSE"]
+"kovan" = ["skills/*/SKILL.md"]
 
 [tool.setuptools.dynamic]
 version = { attr = "kovan.__version__" }

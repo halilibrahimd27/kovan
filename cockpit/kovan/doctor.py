@@ -257,7 +257,10 @@ def check_environment(r, state_dir, port, launched, added, dropped):
     else:
         r.line('FAIL', 'claude: not found (on the PATH, in ~/.local/bin or in VS Code’s extension) — install Claude '
                'Code or pass --claude-bin')
-    from . import providers
+    from . import providers, skills
+    lib = skills.library()
+    r.line('ok', 'skills: %d in the library (%d of yours in %s)' % (len(lib), sum(1 for x in lib if x['source'] == 'yours'),
+                                                                   server.tilde(skills.user_dir())))
     codex = providers.status(fresh=True).get('codex') or {}
     if not codex.get('installed'):
         r.line('note', 'codex: not installed (optional: crew roles can run on the Codex CLI — brew install --cask codex)')

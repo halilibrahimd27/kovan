@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.25.0 — 2026-12-10
+
+**Skills**
+- A skill library: kovan ships `security-review`, `test-design` and `docs-writing`; yours live in
+  `~/.config/kovan/skills/` (`kovan --skills`, `kovan --skill-add <folder|git URL>`; links are not copied, nothing is
+  run). Skills use the `SKILL.md` format of Claude Code and the community collections.
+- **New crew option `skills`** (role → skill names): a new crew gives the Tester, the Security auditor and the
+  Documenter the bundled skill for their job; every role has a Skills field in the settings.
+- A role's charter lists its skills with description and path, and the role reads one when its task needs it — a line
+  per skill instead of Claude Code's whole skill listing (measured: +7k tokens per request with the Skill tool). Claude
+  Code roles get the skill folders through `--add-dir`; Codex roles read them the same way.
+- The doctor counts the library. Crews created before have no skills and send the same prompts.
+
 ## 0.24.0 — 2026-12-10
 
 **Only when needed, and models by the size of the work**

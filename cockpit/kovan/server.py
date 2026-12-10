@@ -2341,6 +2341,10 @@ def build_parser(defaults):
     p.add_argument('--doctor', action='store_true',
                    help='check the claude binary, the state folder, the holder socket, the PATH and every crew\'s commands, '
                         'workspace and branch, then exit (read-only; non-zero when something is wrong)')
+    p.add_argument('--skills', action='store_true', help='list the skill library crew roles can be given, then exit')
+    p.add_argument('--skill-add', metavar='SOURCE',
+                   help='copy skills (folders with a SKILL.md) from a folder or a git URL into your library, then exit; '
+                        'read a skill before you add it — your roles follow it')
     p.add_argument('--version', action='version', version='kovan ' + __version__)
     return p
 
@@ -2366,6 +2370,17 @@ def main(argv=None):
     args.notify = defaults.get('notify')
     url = 'http://127.0.0.1:%d' % args.port
 
+    if args.skills or args.skill_add:
+        from . import skills
+        if args.skill_add:
+            try:
+                names = skills.install(args.skill_add)
+            except KovanError as e:
+                sys.exit('kovan: %s' % e)
+            print('installed into %s: %s' % (tilde(skills.user_dir()), ', '.join(names)))
+        for x in skills.library():
+            print('%-24s %-6s %s' % (x['name'], x['source'], x['description']))
+        return
     if args.doctor:
         from . import doctor
         CFG.claude_bin = args.claude_bin

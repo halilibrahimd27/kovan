@@ -851,7 +851,7 @@ const TR={
   'Advanced — models, working hours, start time, commands, branch, advisor':'Gelişmiş — modeller, mesai saatleri, başlama zamanı, komutlar, dal, danışman',
   'Crew settings':'Ekip ayarları','Models and effort apply to the next session a role starts (with fresh sessions: the next milestone).':'Model ve efor, rolün açacağı bir sonraki oturumda geçerli olur (taze oturumlarla: sonraki kilometre taşında).',
   'Save':'Kaydet','Settings saved':'Ayarlar kaydedildi','Could not save the settings':'Ayarlar kaydedilemedi','Edit':'Düzenle',
-  'Role':'Rol','Model':'Model','Effort':'Efor','default':'varsayılan','session default':'oturum varsayılanı','Codex default':'Codex varsayılanı','only when needed':'yalnız gerektiğinde','small':'küçük','large':'büyük','normal':'normal','Milestone size (model routing)':'Taş büyüklüğü (model yönlendirme)','Sat out: documentation only':'Atlandı: yalnız belge','model routing':'model yönlendirme','Low':'Düşük','Medium':'Orta','High':'Yüksek','Extra high':'Çok yüksek','Max':'En yüksek',
+  'Role':'Rol','Model':'Model','Effort':'Efor','default':'varsayılan','session default':'oturum varsayılanı','Codex default':'Codex varsayılanı','only when needed':'yalnız gerektiğinde','Skills':'Beceriler','none':'yok','Skill names from the library, separated by commas':'Kütüphanedeki beceri adları, virgülle','Skill library':'Beceri kütüphanesi','a role reads a skill only when its task needs it; add your own with kovan --skill-add':'rol bir beceriyi yalnız görevi gerektirdiğinde okur; kendi becerini kovan --skill-add ile ekle','small':'küçük','large':'büyük','normal':'normal','Milestone size (model routing)':'Taş büyüklüğü (model yönlendirme)','Sat out: documentation only':'Atlandı: yalnız belge','model routing':'model yönlendirme','Low':'Düşük','Medium':'Orta','High':'Yüksek','Extra high':'Çok yüksek','Max':'En yüksek',
   'Fresh sessions every milestone (smaller context, fewer tokens)':'Her kilometre taşında taze oturum (küçük bağlam, daha az token)',
   'Every role may search and read the web':'Her rol web’de arayıp okuyabilir','Work only during working hours':'Yalnız mesai saatlerinde çalış',
   'Mon':'Pzt','Tue':'Sal','Wed':'Çar','Thu':'Per','Fri':'Cum','Sat':'Cmt','Sun':'Paz',
@@ -2043,6 +2043,7 @@ function costText(e){const tr=LANG==='tr',n=e.milestones,pct=n*e.per_milestone,w
 function budgetText(b){return LANG==='tr'?'haftalık limitten '+Math.round(b.spent)+' / '+b.limit+' puan kullanıldı'+(b.reached?' — bütçe doldu':''):Math.round(b.spent)+' of '+b.limit+' points of the weekly limit used'+(b.reached?' — budget reached':'');}
 function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows=[];
   const roles=Object.keys(Object.assign({},m,ef));if(roles.length)rows.push(['Models',roles.map(k=>esc(roleName(k))+': <code>'+esc([m[k]?shortModel(m[k]):tt('default'),ef[k]].filter(Boolean).join(' · '))+'</code>').join('<br>'),1]);
+  const skr=Object.entries(o.skills||{}).filter(([,v])=>v&&v.length);if(skr.length)rows.push(['Skills',skr.map(([k,v])=>esc(roleName(k))+': <code>'+esc(v.join(', '))+'</code>').join('<br>'),1]);
   rows.push(['Fresh sessions',o.fresh?'every milestone':'no']);
   const cwv=o.context_window==null?200000:o.context_window;
   rows.push(['Context ceiling and scout',(cwv?tt('summarised at')+' '+Math.round(cwv/1000)+'k':tt('Claude Code default'))+' · '+tt('Scout')+': '+(o.scout===false?tt('off'):(o.scout_model||'sonnet')+', '+tt('before every milestone'))+(o.batch_nudge?' · '+tt('batching reminder'):'')+(o.handoff?' · '+tt('structured hand-off'):'')+(o.lean_tools?' · '+tt('lean tools'):'')+(o.when_needed?' · '+tt('only when needed'):'')+(o.routing?' · '+tt('model routing'):'')]);
@@ -2180,9 +2181,11 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
     '<label>Attempts<input name="max_attempts" type="number" min="1" max="10" value="'+(o.max_attempts||3)+'"></label><label>Check timeout (s)<input name="check_timeout" type="number" min="30" max="7200" value="'+(o.check_timeout||900)+'"></label></div>'+
     '<div class="toggles"><label class="opt"><input type="checkbox" name="milestone_approval"'+(o.milestone_approval?' checked':'')+'> Pause after every milestone</label></div>';
   const cliSel=(k,cx)=>'<select name="p_'+esc(k)+'" data-cli aria-label="CLI"><option value="claude">Claude Code</option><option value="codex"'+(cx?' selected':'')+'>Codex</option></select>';
-  out+='<table><thead><tr><th>Role</th><th>CLI</th><th>Model</th><th>Effort</th></tr></thead><tbody>'+roles.map(([k,l])=>{const v=String(m[k]||''),cx=/^codex:/.test(v);
-    return '<tr><td>'+esc(l)+'</td><td>'+cliSel(k,cx)+'</td><td><input name="m_'+esc(k)+'" list="'+(cx?'codex-model-list':'model-list')+'" value="'+esc(v.replace(/^(codex|claude):/,''))+'" placeholder="'+esc(tt(cx?'Codex default':'session default'))+'" autocomplete="off" spellcheck="false"></td><td>'+eff('e_'+k,ef[k]||'')+'</td></tr>';}).join('')+
-    '</tbody></table><p class="muted cli-note" data-cli-note>'+esc(cliNote())+'</p>';
+  const sk=o.skills||{},skv=k=>(create?(SKILL_DEFAULTS[k]||[]):(sk[k]||[])).join(', ');
+  out+='<table><thead><tr><th>Role</th><th>CLI</th><th>Model</th><th>Effort</th><th>Skills</th></tr></thead><tbody>'+roles.map(([k,l])=>{const v=String(m[k]||''),cx=/^codex:/.test(v);
+    return '<tr><td>'+esc(l)+'</td><td>'+cliSel(k,cx)+'</td><td><input name="m_'+esc(k)+'" list="'+(cx?'codex-model-list':'model-list')+'" value="'+esc(v.replace(/^(codex|claude):/,''))+'" placeholder="'+esc(tt(cx?'Codex default':'session default'))+'" autocomplete="off" spellcheck="false"></td><td>'+eff('e_'+k,ef[k]||'')+'</td>'+
+      '<td><input name="k_'+esc(k)+'" value="'+esc(skv(k))+'" placeholder="'+esc(tt('none'))+'" autocomplete="off" spellcheck="false" title="'+esc(tt('Skill names from the library, separated by commas'))+'"></td></tr>';}).join('')+
+    '</tbody></table><p class="muted cli-note" data-cli-note>'+esc(cliNote())+'</p><p class="muted cli-note" data-skill-note>'+skillNote()+'</p>';
   out+='<div class="toggles"><label class="opt"><input type="checkbox" name="fresh"'+(o.fresh!==false?' checked':'')+'> Fresh sessions every milestone (smaller context, fewer tokens)</label><label class="opt"><input type="checkbox" name="web"'+(o.web?' checked':'')+'> Every role may search and read the web</label>'+
     '<label class="opt"><input type="checkbox" name="replan_always"'+(o.replan==='always'?' checked':'')+'> The Planner reviews every milestone (otherwise only one that needed another attempt)</label></div>';
   const cw=o.context_window==null?200000:o.context_window;
@@ -2219,6 +2222,7 @@ function c_scheduled(o){return o&&o.start_at&&o.start_at>Date.now();}
 function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts={};
   f.querySelectorAll('[name^="m_"]').forEach(i=>{const k=i.name.slice(2),p=E('p_'+k),v=i.value.trim();if(p&&p.value==='codex')models[k]='codex:'+v;else if(v)models[k]=v;});
   f.querySelectorAll('[name^="e_"]').forEach(i=>{if(i.value)efforts[i.name.slice(2)]=i.value;});
+  const skills={};f.querySelectorAll('[name^="k_"]').forEach(i=>{skills[i.name.slice(2)]=i.value.split(',').map(x=>x.trim()).filter(Boolean);});out.skills=skills;
   Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,batch_nudge:E('batch_nudge').checked,handoff:E('handoff').checked,lean_tools:E('lean_tools').checked,when_needed:E('when_needed').checked,routing:E('routing').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,budget:+E('budget').value||0,
     hours:E('h_on').checked?{days:[...f.querySelectorAll('[name=h_day]:checked')].map(x=>+x.value),start:E('h_start').value,end:E('h_end').value}:null,
     allow:E('allow').value,deny:E('deny').value,push_command:E('push_command').value.trim(),request_command:E('request_command').value.trim(),commit_trailer:E('commit_trailer').value.trim(),idle_command:E('idle_command').value.trim(),
@@ -2235,7 +2239,7 @@ function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts=
   return out;}
 function crewSettings(id){const c=crewOf(id);if(!c)return;const d=$('#crew-settings'),f=$('#crew-settings-form');f.dataset.id=id;
   f.dataset.files=JSON.stringify(((c.options||{}).advisor||{}).files||[]);    // kept as they are (set through the API)
-  f.querySelector('[data-adv]').innerHTML=advHTML(c.options,crewRoles(c).filter(k=>k!=='ideator').map(k=>[k,roleName(k)]),'edit');d.showModal();loadProviders();}
+  f.querySelector('[data-adv]').innerHTML=advHTML(c.options,crewRoles(c).filter(k=>k!=='ideator').map(k=>[k,roleName(k)]),'edit');d.showModal();loadProviders();(CD.catalog?Promise.resolve():loadCatalog()).then(fillSkills);}
 
 /* ---- actions */
 function feedbackNear(btn){const card=btn.closest('.need,.card-ask');const t=card&&card.querySelector('[data-feedback]');return t?t.value.trim():'';}
@@ -2245,9 +2249,13 @@ function crewDialog(){const d=$('#crew-dialog'),f=$('#crew-form');f.reset();f.da
   CD.draft=[];CD.checked=new Set();f.querySelector('[data-role-form]').hidden=true;f.querySelector('[data-ci-row]').hidden=true;renderTeam(f);
   f.querySelector('[data-adv]').innerHTML=advHTML({fresh:true,weekly_pause:95},CREATE_ROLES.map(k=>[k,k==='security'?tt('Security auditor'):roleName(k)]),'create');f.querySelector('[data-adv-wrap]').open=false;
   d.showModal();f.elements.name.focus();
-  loadCatalog().then(()=>{fillTemplates(f);applyTemplate(f,'feature');});loadProviders();}
+  loadCatalog().then(()=>{fillTemplates(f);applyTemplate(f,'feature');fillSkills();});loadProviders();}
 /* ---- crew templates and extra roles (the New crew dialog) */
 const CD={catalog:null,draft:[],checked:new Set(),uid:0};
+const SKILL_DEFAULTS={tester:['test-design'],security:['security-review'],docs:['docs-writing']};
+function skillNote(){const l=(CD.catalog&&CD.catalog.skills)||[];if(!l.length)return '';
+  return esc(tt('Skill library'))+': '+l.map(x=>'<code title="'+esc(x.description)+'">'+esc(x.name)+'</code>'+(x.source==='yours'?'*':'')).join(' ')+' · <span>'+esc(tt('a role reads a skill only when its task needs it; add your own with kovan --skill-add'))+'</span>';}
+function fillSkills(){document.querySelectorAll('[data-skill-note]').forEach(el=>{el.innerHTML=skillNote();});}
 async function loadProviders(){try{S.providers=await get('/api/providers');}catch(e){}fillProviders();}
 function cliNote(){const p=S.providers&&S.providers.codex,tr=LANG==='tr';if(!p)return '';const v=p.version?' ('+p.version+')':'';
   if(!p.installed)return tr?'Codex kurulu değil. Rolleri Codex’te çalıştırmak için: brew install --cask codex, sonra codex login.':'Codex is not installed. To run roles on it: brew install --cask codex, then codex login.';

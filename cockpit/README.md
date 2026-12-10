@@ -435,6 +435,28 @@ crews; crews created before 0.24 keep running every role on its own model until 
   never routed. When a small milestone fails an attempt, the roles routing put on the smaller model start the next
   attempt on the default model. The crew page shows each milestone's size.
 
+### Skills
+
+A skill is a folder with a `SKILL.md`: a name, a one-line description and instructions for a kind of task, in the
+format Claude Code and the community skill collections use. kovan ships three — `security-review` (how to audit a
+change: trace inputs to sinks, check authorisation, rate findings), `test-design` (tests that fail on a plausible
+wrong implementation) and `docs-writing` — and a new crew gives them to the Tester, the Security auditor and the
+Documenter. In the crew settings every role has a **Skills** field (names, separated by commas); empty means none.
+
+A role does not carry the skill bodies around. Its charter lists its skills with their description and path, and the
+role reads one when its task needs it: a line per skill instead of every installed skill on every request (Claude
+Code's own Skill tool lists all of them, about 7k tokens per request). It works the same on Codex. Claude Code roles
+get the skill folders as extra readable directories, so reading a skill never waits for your OK.
+
+```bash
+kovan --skills                                   # the library: kovan's skills and yours
+kovan --skill-add ~/my-skills                    # copy every folder with a SKILL.md into your library
+kovan --skill-add https://github.com/<org>/<repo>    # the same from a git repository (cloned, nothing is run)
+```
+
+Your skills live in `~/.config/kovan/skills/` and win over a bundled skill of the same name. Linked files are not
+copied. A skill is instructions your roles follow, with their permissions: read it before you add it.
+
 ### Roles on Codex
 
 Every role runs on a coding-agent CLI, and the CLI is part of its model setting: in the crew's settings each role
