@@ -865,6 +865,9 @@ function rolesOf(c) {
   const r = ['planner', 'developer', 'reviewer'];
   if (c.options && c.options.tester) r.push('tester');
   if (c.mode === 'ideas' || (c.roles && c.roles.ideator)) r.push('ideator');
+  const devs = (c.team || []).filter(x => x && x.stage === 'develop').map(x => x.key);
+  if (devs.length && !(c.roles && c.roles.developer)) r.splice(r.indexOf('developer'), 1, ...devs);   // the developers take its desk
+  else r.splice(r.indexOf('developer') + 1, 0, ...devs);
   for (const x of c.team || []) if (x && x.key && !r.includes(x.key)) r.push(x.key);
   return r.slice(0, 6);
 }

@@ -724,10 +724,10 @@ class CrewTeamTests(CrewTestCase):
 
     def test_catalog(self):
         cat = crew.catalog('tr')
-        self.assertEqual([t['key'] for t in cat['templates']], ['feature', 'secure', 'bugfix', 'audit'])
+        self.assertEqual([t['key'] for t in cat['templates']], ['feature', 'secure', 'bugfix', 'audit', 'product'])
         self.assertEqual(cat['templates'][2]['title'], 'Hata düzeltme ekibi')
         self.assertTrue(cat['templates'][2]['tester'])
-        self.assertEqual({p['key'] for p in cat['presets']}, {'security', 'docs', 'performance'})
+        self.assertEqual({p['key'] for p in cat['presets']}, {'security', 'docs', 'performance', 'frontend', 'backend', 'devops'})
         self.assertEqual(crew.catalog('xx')['presets'][0]['title'], 'Security auditor')
 
 

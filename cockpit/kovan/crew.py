@@ -135,7 +135,7 @@ REPLY_TIMEOUT = 3 * 3600
 #           through the check command and the Reviewer like the Developer's;
 #   gate  — after the Reviewer approves, before the commit; it reads the staged diff and blocks the commit when it
 #           reports a finding at one of its blocking severities (the work goes back to the Developer).
-STAGES = ('build', 'gate')
+STAGES = ('develop', 'build', 'gate')
 SEVERITIES = ('critical', 'high', 'medium', 'low')
 MAX_TEAM = 4
 RESERVED_KEYS = set(ROLES) | {'finance', 'kovan', 'you', 'human', 'operator'}
@@ -152,6 +152,8 @@ def block_text(block_on):
 
 
 def role_about(stage, block_on, lang):
+    if stage == 'develop':
+        return {'en': 'builds the milestones the Planner gives it', 'tr': 'Planlayıcının verdiği taşları inşa eder'}[lang]
     if stage == 'build':
         return {'en': 'works on every milestone after the Developer', 'tr': 'her kilometre taşında Geliştiriciden sonra çalışır'}[lang]
     if not block_on:
@@ -173,7 +175,7 @@ def clean_custom_role(item):
     if len(job) < 20:
         raise server.KovanError('describe what the role does (a sentence or two)')
     if stage not in STAGES:
-        raise server.KovanError('a role works either after the Developer or before the commit')
+        raise server.KovanError('a role works after the Developer or before the commit, or is a developer')
     block_on = item.get('block_on') if stage == 'gate' else []
     if block_on is None:
         block_on = ['critical', 'high']
@@ -242,8 +244,10 @@ HINTS = (
     ('bugfix', ('bug', 'fix', 'hata', 'düzelt', 'crash', 'çök', 'regression', 'broken', 'bozu', 'arıza')),
     ('secure', ('secur', 'güvenli', 'authent', 'authoriz', 'oauth', 'login', 'sign in', 'kimlik doğrula', 'yetki',
                 'parola', 'password', 'şifre', 'payment', 'ödeme', 'kişisel veri', 'personal data')),
+    ('product', ('full-stack', 'fullstack', 'full stack', 'web app', 'web uygulama', 'frontend and backend',
+                 'ön yüz ve arka yüz', 'arayüz ve api', 'dashboard', 'saas', 'deploy', 'dağıtım', 'docker')),
 )
-TYPICAL_MILESTONES = {'feature': 5, 'secure': 5, 'bugfix': 2, 'audit': 4}
+TYPICAL_MILESTONES = {'feature': 5, 'secure': 5, 'bugfix': 2, 'audit': 4, 'product': 6}
 OWN_HISTORY = 3         # finished milestones a crew needs before its own costs price its plan
 
 
@@ -326,6 +330,9 @@ def charter(crew, role):
     if role in CHARTERS:
         return CHARTERS[role] + ECONOMY + scout + skills.note(crew, role)
     r = team_role(crew, role) or {}
+    if r.get('stage') == 'develop':
+        return (CHARTERS['developer'].replace('You are the Developer', 'You are the %s' % r.get('title', role), 1) +
+                '\nYour specialty: ' + r.get('job', '') + ECONOMY + scout + skills.note(crew, role))
     rules = STAGE_RULES.get(r.get('stage'), '')
     if r.get('stage') == 'gate':
         rules = rules % block_text(r.get('block_on'))
@@ -947,7 +954,18 @@ def advise(advisor, prompt, crew_dir, info=None):
 
 
 def writes_code(crew, role):
-    return role == 'developer' or (team_role(crew, role) or {}).get('stage') == 'build'
+    return role == 'developer' or (team_role(crew, role) or {}).get('stage') in ('build', 'develop')
+
+
+def developers(crew):
+    """The crew's developers besides the Developer (extra roles of stage develop): the Planner gives them milestones."""
+    return [r for r in crew.get('team') or [] if r.get('stage') == 'develop']
+
+
+def dev_seat(crew, m):
+    """Who builds this milestone: the developer the Planner named as its owner, else the Developer."""
+    owner = (m or {}).get('owner')
+    return owner if owner and any(r['key'] == owner for r in developers(crew)) else 'developer'
 
 
 def scout_on(crew):
@@ -1422,6 +1440,9 @@ def clean_milestones(items):
         size = str(m.get('size') or '').strip().lower()
         if size in SIZES:
             out[-1]['size'] = size
+        owner = str(m.get('owner') or '').strip().lower()
+        if re.match(r'^[a-z0-9_-]{1,40}$', owner) and owner != 'developer':
+            out[-1]['owner'] = owner
     return out[:12]
 
 
@@ -1432,6 +1453,9 @@ SIZE_NOTE = ('"size" is how much reasoning the milestone needs: "small" for rout
              'small endpoint, a config or documentation change), "large" for design-heavy or risky work (security, '
              'concurrency, data migrations, a new architecture), "normal" otherwise. kovan picks the model of the '
              'roles that have none of their own from it.')
+OWNER_NOTE = ('"owner" is who builds the milestone: %s, or "developer" for work that spans them or fits none. Give '
+              'each milestone one owner; split work that needs both sides (the server part first, then the user '
+              'interface).')
 DOC_PATH = re.compile(r'\.(md|markdown|rst|adoc)$|(^|/)(LICENSE|NOTICE|AUTHORS|CHANGELOG|CONTRIBUTING)(\.[a-z]+)?$|'
                       r'\.(png|jpe?g|gif|webp)$', re.I)
 # not documentation even though they look like it: instructions agents follow (a prompt-injection surface) and tool
@@ -2633,19 +2657,26 @@ class Crews:
         if crew.get('team'):
             task += 'Besides you, the Developer and the Reviewer, the crew has: %s.\n\n' % '; '.join(
                 '%s (%s)' % (r['title'], 'works after the Developer' if r['stage'] == 'build' else
+                             'builds the milestones you make it the owner of' if r['stage'] == 'develop' else
                              'reads every diff before the commit' + ('' if r['block_on'] else ', advisory'))
                 for r in crew['team'])
         if feedback and current:
             task += 'Your previous plan:\n%s\n\nThe operator asked for changes:\n%s\n\n' % (
                 milestones_text(current.get('milestones') or []), feedback)
-        if crew['options'].get('routing'):
+        devs = developers(crew)
+        if not crew['options'].get('routing') and not devs:
             return task + ('Plan the work. JSON shape: {"summary": "one paragraph", "stack": str, "check_command": '
                            '"the command that proves the work, e.g. python3 -m pytest -q", "milestones": [{"title": str, '
-                           '"goal": "2-4 sentences", "acceptance": ["verifiable criterion", ...], '
-                           '"size": "small" | "normal" | "large"}]}\n' + SIZE_NOTE)
+                           '"goal": "2-4 sentences", "acceptance": ["verifiable criterion", ...]}]}')
+        fields, notes = '', ''
+        if crew['options'].get('routing'):
+            fields, notes = ', "size": "small" | "normal" | "large"', '\n' + SIZE_NOTE
+        if devs:
+            fields += ', "owner": %s' % ' | '.join('"%s"' % k for k in [r['key'] for r in devs] + ['developer'])
+            notes += '\n' + OWNER_NOTE % ', '.join('"%s" (%s)' % (r['key'], r['title']) for r in devs)
         return task + ('Plan the work. JSON shape: {"summary": "one paragraph", "stack": str, "check_command": '
                        '"the command that proves the work, e.g. python3 -m pytest -q", "milestones": [{"title": str, '
-                       '"goal": "2-4 sentences", "acceptance": ["verifiable criterion", ...]}]}')
+                       '"goal": "2-4 sentences", "acceptance": ["verifiable criterion", ...]%s}]}' % fields) + notes
 
     def commands_note(self, crew):
         allow = crew['options'].get('allow') or []
@@ -3055,16 +3086,18 @@ class Crews:
                 self.mark_five(crew, m)
                 if scout_on(crew):
                     m['scout'] = 'due'
-                self.say(crew, 'kovan', 'Milestone %d/%d: **%s**' % (i + 1, len(plan), m['title']), kind='milestone',
-                         to='developer', milestone=m['id'], save=False)
-                if routed_model(crew, 'developer'):
+                seat = dev_seat(crew, m)
+                self.say(crew, 'kovan', 'Milestone %d/%d: **%s**' % (i + 1, len(plan), m['title']) + (
+                    ' — %s' % role_title(crew, seat) if seat != 'developer' else ''), kind='milestone',
+                    to=seat, milestone=m['id'], save=False)
+                if routed_model(crew, seat):
                     self.say(crew, 'kovan', 'Routing: a %s milestone — roles without a model of their own use %s.' % (
-                        m['size'], routed_model(crew, 'developer')), kind='status', milestone=m['id'], save=False)
+                        m['size'], routed_model(crew, seat)), kind='status', milestone=m['id'], save=False)
             if m.get('scout') in ('due', 'running'):
                 if self.off_hours(crew) or self.quota_exceeded(crew):
                     return
                 return self.run_background(crew, 'scout', self.do_scout, m)
-            self.ask(crew, 'developer', 'develop', self.develop_task(crew, m, i + 1, len(plan)))
+            self.ask(crew, dev_seat(crew, m), 'develop', self.develop_task(crew, m, i + 1, len(plan)))
         elif step == 'test':
             if not self.sits_out(crew, m, 'tester', step):
                 self.ask(crew, 'tester', 'test', self.test_task(crew, m, m.get('dev_summary', '')))
@@ -3159,23 +3192,26 @@ class Crews:
             crew['step'] = 'develop'
             if m.get('size') == 'small' and not m.get('size_up'):
                 self.reroute(crew, m)
-            self.say(crew, who, 'Back to the Developer (attempt %d/%d).' % (m['attempts'] + 1, crew['options']['max_attempts']),
-                     kind='handoff', to='developer', milestone=m['id'])
+            seat = dev_seat(crew, m)
+            self.say(crew, who, 'Back to the %s (attempt %d/%d).' % (role_title(crew, seat), m['attempts'] + 1,
+                                                                    crew['options']['max_attempts']),
+                     kind='handoff', to=seat, milestone=m['id'])
 
     def on_develop(self, crew, data, raw):
         m = crew['plan']['milestones'][crew['current']]
+        seat = dev_seat(crew, m)
         summary = str(data.get('summary') or '').strip()
         m['dev_summary'] = server.clip(summary, 3000)
         if str(data.get('status')).lower() == 'blocked':
-            m['log'].append({'ts': now_ms(), 'who': 'developer', 'result': 'blocked', 'text': data.get('blocker') or summary})
-            crew.update(phase='blocked', reason='Developer needs you: %s' % server.clip(str(data.get('blocker') or summary), 300))
-            self.say(crew, 'developer', 'I am blocked: %s' % (data.get('blocker') or summary), kind='blocked', to='you',
+            m['log'].append({'ts': now_ms(), 'who': seat, 'result': 'blocked', 'text': data.get('blocker') or summary})
+            crew.update(phase='blocked', reason='%s needs you: %s' % (role_title(crew, seat), server.clip(str(data.get('blocker') or summary), 300)))
+            self.say(crew, seat, 'I am blocked: %s' % (data.get('blocker') or summary), kind='blocked', to='you',
                      milestone=m['id'])
             self.advisor_unblocks(crew, m, str(data.get('blocker') or summary))
             self.run_idle(crew, command=False)
             return
         files = [str(f) for f in (data.get('files') or [])][:20]
-        m['log'].append({'ts': now_ms(), 'who': 'developer', 'result': 'done', 'text': m['dev_summary'], 'files': files})
+        m['log'].append({'ts': now_ms(), 'who': seat, 'result': 'done', 'text': m['dev_summary'], 'files': files})
         crew['feedback'] = None
         crew['step'] = next_step(crew, 'develop')
         m.pop('tested', None)               # the Tester's note was about the previous attempt
@@ -3184,7 +3220,7 @@ class Crews:
             text = handoff_board(m, summary, files)
         else:
             text = '%s%s' % (summary or 'Done.', ('\n\nFiles: ' + ', '.join(files)) if files else '')
-        self.say(crew, 'developer', text, kind='handoff', to=step_role(crew['step']), milestone=m['id'])
+        self.say(crew, seat, text, kind='handoff', to=step_role(crew['step']), milestone=m['id'])
 
     def on_test(self, crew, data, raw):
         m = crew['plan']['milestones'][crew['current']]

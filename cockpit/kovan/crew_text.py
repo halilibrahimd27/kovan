@@ -6,7 +6,8 @@ import re
 
 # kovan's own boardroom lines in Turkish, for crews created from a Turkish UI. Applied to template text only;
 # what you or the roles wrote (goals, notes, ideas, plans) is never rewritten.
-TR_ROLE = {'Ideator': 'Fikir üretici', 'Planner': 'Planlayıcı', 'Developer': 'Geliştirici', 'Tester': 'Testçi',
+TR_ROLE = {'Frontend developer': 'Ön yüz geliştirici', 'Backend developer': 'Arka yüz geliştirici', 'DevOps engineer': 'DevOps mühendisi',
+           'Ideator': 'Fikir üretici', 'Planner': 'Planlayıcı', 'Developer': 'Geliştirici', 'Tester': 'Testçi',
            'Reviewer': 'İnceleyici', 'Finance': 'Finans', 'Advisor': 'Danışman', 'Scout': 'Kâşif'}
 OPTION_TR = {'models': 'modeller', 'efforts': 'efor', 'fresh': 'taze oturumlar', 'weekly_pause': 'haftalık sınır', 'budget': 'bütçe',
              'quota_pause': '5 saatlik sınır', 'hours': 'mesai saatleri', 'allow': 'izinli komutlar', 'deny': 'yasak komutlar',
@@ -127,6 +128,8 @@ TR_LINES = [
     (r'^Escalating: “(.+)” did not pass after (\d+) attempts\. Retry \(optionally with a hint\), skip it, or stop\.$',
      r'Sana taşıyorum: “\1” \2 denemede geçmedi. Yeniden dene (istersen bir ipucuyla), geç ya da durdur.'),
     (r'^Back to the Developer \(attempt (\d+)/(\d+)\)\.$', r'Geliştiriciye geri (deneme \1/\2).'),
+    (r'^Back to the (.+?) \(attempt (\d+)/(\d+)\)\.$', lambda m: 'Geri gönderildi: %s (deneme %s/%s).' % (
+        _role(m), m.group(2), m.group(3))),
     (r'^I am blocked: ', 'Takıldım: '), (r'(?m)^Files: ', 'Dosyalar: '), (r'^Done\.$', 'Tamam.'),
     (r'(?m)^Evidence: (\d+)/(\d+) criteria$', r'Kanıt: \1/\2 ölçüt'), (r'(?m)^Ran: ', 'Çalıştırılan: '),
     (r'` → exit (\d+|\?)', r'` → çıkış \1'), (r'(?m)^Not verified: ', 'Doğrulanmayan: '),

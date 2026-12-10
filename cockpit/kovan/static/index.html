@@ -794,7 +794,7 @@ a.btn,a.btn:visited{color:var(--text);text-decoration:none;display:inline-flex;a
         <label>Role name<input name="r_title" maxlength="40" placeholder="e.g. API designer" autocomplete="off"></label>
         <label>What it does<textarea name="r_job" placeholder="Its job in a few sentences: what it looks at, what it changes or checks, what good work looks like."></textarea></label>
         <div class="row2">
-          <label>When<select name="r_stage"><option value="gate">Before each commit — reads the diff, can block it</option><option value="build">After the Developer — works on the milestone, may edit files</option></select></label>
+          <label>When<select name="r_stage"><option value="gate">Before each commit — reads the diff, can block it</option><option value="build">After the Developer — works on the milestone, may edit files</option><option value="develop">A developer — builds the milestones the Planner gives it</option></select></label>
           <label>Blocks the commit on<select name="r_block"><option value="critical,high">critical or high findings</option><option value="critical">critical findings only</option><option value="">nothing — advisory</option></select></label>
         </div>
         <label class="opt"><input type="checkbox" name="r_remember" checked> Remember this role for later crews</label>
@@ -1013,7 +1013,7 @@ const TR={
   'Before each commit — reads the diff, can block it':'Her commit’ten önce — diff’i okur, durdurabilir','After the Developer — works on the milestone, may edit files':'Geliştiriciden sonra — kilometre taşında çalışır, dosya düzenleyebilir',
   'critical or high findings':'kritik ya da yüksek bulgular','critical findings only':'yalnız kritik bulgular','nothing — advisory':'hiçbiri — yalnız öneri',
   'Remember this role for later crews':'Bu rolü sonraki ekipler için hatırla','Add the role':'Rolü ekle','Forget this role':'Bu rolü unut','Remove':'Kaldır',
-  'works on every milestone after the Developer':'her kilometre taşında Geliştiriciden sonra çalışır','reads every diff before the commit (advisory)':'commit’ten önce her diff’i okur (yalnız öneri)',
+  'A developer — builds the milestones the Planner gives it':'Bir geliştirici — Planlayıcının verdiği taşları inşa eder','Frontend developer':'Ön yüz geliştirici','Backend developer':'Arka yüz geliştirici','DevOps engineer':'DevOps mühendisi','Documenter':'Belgeleyici','Performance reviewer':'Performans inceleyici','works on every milestone after the Developer':'her kilometre taşında Geliştiriciden sonra çalışır','builds the milestones the Planner gives it':'Planlayıcının verdiği taşları inşa eder','reads every diff before the commit (advisory)':'commit’ten önce her diff’i okur (yalnız öneri)',
   'reads every diff before the commit; blocks it on critical or high findings':'commit’ten önce her diff’i okur; kritik ya da yüksek bulguda durdurur',
   'reads every diff before the commit; blocks it on critical findings':'commit’ten önce her diff’i okur; kritik bulguda durdurur',
   'Security auditor':'Güvenlik denetçisi','Documenter':'Belgeleyici','Performance reviewer':'Performans inceleyici','Extra roles:':'Ek roller:',
@@ -1792,7 +1792,7 @@ function sessionsRoom(){
     seats,entries,acts:tsizeBtn()+'<button class="btn small" data-view="messages">Graph view</button>',
     speak:{targets:targets.map(o=>({v:o.sid,l:'To '+o.name})),placeholder:targets.length?'Write to a session kovan drives…':'Continue a session in kovan to speak to it from here',disabled:!targets.length},
     empty:'No messages between sessions yet. When one session uses SendMessage to reach another, the exchange appears here.'};}
-function crewRoles(c){const t=c.team||[],r=['planner','developer'];if(c.options&&c.options.tester)r.push('tester');
+function crewRoles(c){const t=c.team||[],r=['planner','developer'];t.filter(x=>x.stage==='develop').forEach(x=>r.push(x.key));if(c.options&&c.options.tester)r.push('tester');
   t.filter(x=>x.stage==='build').forEach(x=>r.push(x.key));r.push('reviewer');t.filter(x=>x.stage==='gate').forEach(x=>r.push(x.key));
   if(c.mode==='ideas')r.unshift('ideator');return r;}
 function crewSteps(c){const t=c.team||[],s=[['develop','Develop']];if(c.options.tester)s.push(['test','Test']);
@@ -2170,6 +2170,7 @@ function inboxHTML(){const it=inboxItems();if(!it.length)return'';const mine=it.
 
 const DAYS=[[0,'Mon'],[1,'Tue'],[2,'Wed'],[3,'Thu'],[4,'Fri'],[5,'Sat'],[6,'Sun']];
 const CREATE_ROLES=['planner','developer','tester','reviewer','security'];
+const CREATE_EXTRA={frontend:'Frontend developer',backend:'Backend developer',devops:'DevOps engineer',docs:'Documenter',performance:'Performance reviewer'};
 function localDT(ms){const d=new Date(ms),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes());}
 function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o.hours,a=o.advisor||{},create=mode==='create';
   const eff=(name,v)=>'<select name="'+name+'"><option value="">default</option>'+EFFORTS.map(([k,l])=>'<option value="'+k+'"'+(v===k?' selected':'')+'>'+l+'</option>').join('')+'</select>';
@@ -2183,7 +2184,8 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
   const cliSel=(k,cx)=>'<select name="p_'+esc(k)+'" data-cli aria-label="CLI"><option value="claude">Claude Code</option><option value="codex"'+(cx?' selected':'')+'>Codex</option></select>';
   const sk=o.skills||{},skv=k=>(create?(SKILL_DEFAULTS[k]||[]):(sk[k]||[])).join(', ');
   out+='<table><thead><tr><th>Role</th><th>CLI</th><th>Model</th><th>Effort</th><th>Skills</th></tr></thead><tbody>'+roles.map(([k,l])=>{const v=String(m[k]||''),cx=/^codex:/.test(v);
-    return '<tr><td>'+esc(l)+'</td><td>'+cliSel(k,cx)+'</td><td><input name="m_'+esc(k)+'" list="'+(cx?'codex-model-list':'model-list')+'" value="'+esc(v.replace(/^(codex|claude):/,''))+'" placeholder="'+esc(tt(cx?'Codex default':'session default'))+'" autocomplete="off" spellcheck="false"></td><td>'+eff('e_'+k,ef[k]||'')+'</td>'+
+    const extra=create&&CREATE_EXTRA[k];
+    return '<tr'+(extra?' data-team-row="p:'+esc(k)+'"'+(CD.checked.has('p:'+k)?'':' hidden'):'')+'><td>'+esc(l)+'</td><td>'+cliSel(k,cx)+'</td><td><input name="m_'+esc(k)+'" list="'+(cx?'codex-model-list':'model-list')+'" value="'+esc(v.replace(/^(codex|claude):/,''))+'" placeholder="'+esc(tt(cx?'Codex default':'session default'))+'" autocomplete="off" spellcheck="false"></td><td>'+eff('e_'+k,ef[k]||'')+'</td>'+
       '<td><input name="k_'+esc(k)+'" value="'+esc(skv(k))+'" placeholder="'+esc(tt('none'))+'" autocomplete="off" spellcheck="false" title="'+esc(tt('Skill names from the library, separated by commas'))+'"></td></tr>';}).join('')+
     '</tbody></table><p class="muted cli-note" data-cli-note>'+esc(cliNote())+'</p><p class="muted cli-note" data-skill-note>'+skillNote()+'</p>';
   out+='<div class="toggles"><label class="opt"><input type="checkbox" name="fresh"'+(o.fresh!==false?' checked':'')+'> Fresh sessions every milestone (smaller context, fewer tokens)</label><label class="opt"><input type="checkbox" name="web"'+(o.web?' checked':'')+'> Every role may search and read the web</label>'+
@@ -2247,7 +2249,7 @@ async function crewAct(id,action,extra){try{const d=await post('/api/crew/action
   catch(e){toast('Could not do that',e.message,null,'err');}}
 function crewDialog(){const d=$('#crew-dialog'),f=$('#crew-form');f.reset();f.dataset.dirTouched='';setCrewMode(f,'goal');
   CD.draft=[];CD.checked=new Set();f.querySelector('[data-role-form]').hidden=true;f.querySelector('[data-ci-row]').hidden=true;renderTeam(f);
-  f.querySelector('[data-adv]').innerHTML=advHTML({fresh:true,weekly_pause:95},CREATE_ROLES.map(k=>[k,k==='security'?tt('Security auditor'):roleName(k)]),'create');f.querySelector('[data-adv-wrap]').open=false;
+  f.querySelector('[data-adv]').innerHTML=advHTML({fresh:true,weekly_pause:95},CREATE_ROLES.concat(Object.keys(CREATE_EXTRA)).map(k=>[k,k==='security'?tt('Security auditor'):CREATE_EXTRA[k]?tt(CREATE_EXTRA[k]):roleName(k)]),'create');f.querySelector('[data-adv-wrap]').open=false;
   d.showModal();f.elements.name.focus();
   loadCatalog().then(()=>{fillTemplates(f);applyTemplate(f,'feature');fillSkills();});loadProviders();}
 /* ---- crew templates and extra roles (the New crew dialog) */
@@ -2270,13 +2272,13 @@ function fillTemplates(f){const sel=f.elements.namedItem('template');const ts=(C
 function applyTemplate(f,key){const t=((CD.catalog&&CD.catalog.templates)||[]).find(x=>x.key===key);if(!t)return;f.elements.namedItem('template').value=key;
   f.querySelector('[data-template-about]').textContent=t.about;f.elements.namedItem('tester').checked=!!t.tester;
   CD.checked=new Set([...CD.checked].filter(id=>!id.startsWith('p:')).concat(t.team.map(k=>'p:'+k)));renderTeam(f);}
-function roleAbout(r){if(r.stage==='build')return 'works on every milestone after the Developer';
+function roleAbout(r){if(r.stage==='develop')return 'builds the milestones the Planner gives it';if(r.stage==='build')return 'works on every milestone after the Developer';
   return r.block_on&&r.block_on.length?'reads every diff before the commit; blocks it on '+r.block_on.join(' or ')+' findings':'reads every diff before the commit (advisory)';}
 function teamItems(){const c=CD.catalog||{presets:[],saved:[]};
   return (c.presets||[]).map(p=>({id:'p:'+p.key,title:p.title,about:p.about,preset:p.key}))
     .concat((c.saved||[]).map(r=>({id:'s:'+r.title.toLowerCase(),title:r.title,about:roleAbout(r),role:r,saved:true})))
     .concat(CD.draft.map(r=>({id:'d:'+r.uid,title:r.title,about:roleAbout(r),role:r,draft:r.uid})));}
-function renderTeam(f){f.querySelector('[data-team-list]').innerHTML=teamItems().map(it=>'<label class="team-row"><input type="checkbox" data-team="'+esc(it.id)+'"'+(CD.checked.has(it.id)?' checked':'')+'><span><b class="no-i18n">'+esc(it.title)+'</b><small'+(it.preset?' class="no-i18n"':'')+'>'+esc(it.about)+'</small></span>'+
+function renderTeam(f){f.querySelectorAll('[data-team-row]').forEach(r=>{r.hidden=!CD.checked.has(r.dataset.teamRow);});f.querySelector('[data-team-list]').innerHTML=teamItems().map(it=>'<label class="team-row"><input type="checkbox" data-team="'+esc(it.id)+'"'+(CD.checked.has(it.id)?' checked':'')+'><span><b class="no-i18n">'+esc(it.title)+'</b><small'+(it.preset?' class="no-i18n"':'')+'>'+esc(it.about)+'</small></span>'+
   (it.saved?'<button type="button" class="forget" data-role-forget="'+esc(it.role.title)+'" title="Forget this role">×</button>':it.draft!=null?'<button type="button" class="forget" data-role-drop="'+it.draft+'" title="Remove">×</button>':'<span></span>')+'</label>').join('');}
 function chosenTeam(){return teamItems().filter(it=>CD.checked.has(it.id)).map(it=>it.preset?{preset:it.preset}:{title:it.role.title,job:it.role.job,stage:it.role.stage,block_on:it.role.block_on});}
 function addDraftRole(f){const E=n=>f.elements.namedItem(n);const title=E('r_title').value.trim(),job=E('r_job').value.trim(),stage=E('r_stage').value;
@@ -2431,7 +2433,7 @@ document.addEventListener('change',e=>{
   if(t.name==='mode'&&t.closest('#crew-form'))setCrewMode(t.closest('form'),t.value);
   if(t.name==='template'&&t.closest('#crew-form'))applyTemplate(t.closest('form'),t.value);
   if(t.name==='ci'&&t.closest('#crew-form'))t.closest('form').querySelector('[data-ci-row]').hidden=!t.checked;
-  if(t.dataset&&t.dataset.team){if(t.checked)CD.checked.add(t.dataset.team);else CD.checked.delete(t.dataset.team);}
+  if(t.dataset&&t.dataset.team){if(t.checked)CD.checked.add(t.dataset.team);else CD.checked.delete(t.dataset.team);const tr=document.querySelector('[data-team-row="'+t.dataset.team+'"]');if(tr)tr.hidden=!t.checked;}
   if(t.name==='r_stage')t.closest('form').elements.namedItem('r_block').disabled=t.value!=='gate';
   if(t.id==='feed-session'){S.feedSession=t.value;renderFeed();}
   if(t.id==='file'){addFiles([...t.files]);t.value='';}

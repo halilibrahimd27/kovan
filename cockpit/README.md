@@ -41,12 +41,18 @@ you watch them talk in the **boardroom**. It is a single Python package with no 
   amend, split or escalate) between milestones. Failed work goes back with the reasons, up to a retry budget.
 - Every role is an ordinary Claude Code session — open it, read it, talk to it.
 - **Extra roles**: seat up to four more — a ready-made **Security auditor** (reads every diff before the commit
-  and blocks it on critical or high findings), a **Documenter** or a **Performance reviewer** — or define your
-  own in a sentence or two: what it does, whether it works *after the Developer* (and may edit files) or reads
-  the diff *before the commit* (and which severities block it). kovan can remember your roles for later crews.
+  and blocks it on critical or high findings), a **Documenter**, a **Performance reviewer**, a **DevOps engineer**
+  (keeps the Dockerfile, compose, CI and deploy scripts working with each milestone; never deploys), or a
+  **Frontend developer** and a **Backend developer** — or define your own in a sentence or two: what it does,
+  whether it is a developer, works *after the Developer* (and may edit files) or reads the diff *before the commit*
+  (and which severities block it). kovan can remember your roles for later crews.
+- **Developers share the work**: with frontend and backend developers (or your own, e.g. a *Mobile developer*) the
+  Planner names each milestone's owner, and that developer builds it with the Developer's rules plus its specialty;
+  work that spans both sides or fits none goes to the Developer. A failed attempt goes back to the same owner.
 - **Templates**: *Feature crew*, *Secure feature crew* (with the Security auditor), *Bug-fix crew* (root cause
-  plus a regression test, nothing more) and *Security audit crew* (a `SECURITY_AUDIT.md` report first, then one
-  fix per critical or high finding).
+  plus a regression test, nothing more), *Security audit crew* (a `SECURITY_AUDIT.md` report first, then one
+  fix per critical or high finding) and *Product crew* (frontend and backend developers, a Tester and a DevOps
+  engineer, so each milestone ends deployable).
 - Only the tree the Reviewer read can be committed: if files change after the review, kovan runs the check and
   the review again.
 - **Pull requests and real CI**: a crew can work on its own branch and open a pull request (GitHub, via `gh`) or

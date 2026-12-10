@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.26.0 — 2026-12-10
+
+**New departments**
+- **Frontend and backend developers** (new ready-made roles of a new kind, *developer*): the Planner names each
+  milestone's owner (`owner`), and that developer builds it with the Developer's charter plus its specialty; a
+  milestone without a known owner goes to the Developer, a failed attempt back to its owner. Your own roles can be
+  developers too (e.g. a Mobile developer).
+- **DevOps engineer** (works after the developers): keeps the Dockerfile, compose files, CI configuration, deploy
+  scripts and the example environment file in step with each milestone and verifies them when the tools are there;
+  it never deploys or touches real environments.
+- **Product crew** template: frontend and backend developers, a Tester and a DevOps engineer. The general manager
+  proposes it for goals like a web app, a full-stack product, a dashboard or something to deploy.
+- The office seats the developers at the Developer's desk; boardroom lines name who builds a milestone
+  (*Milestone 1/3: Orders API — Backend developer*). Crews without developers plan with the same prompt as before.
+
 ## 0.25.0 — 2026-12-10
 
 **Skills**

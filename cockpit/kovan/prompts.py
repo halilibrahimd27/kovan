@@ -143,6 +143,34 @@ ROLE_PRESETS = {
                 "Severity: critical — makes a realistic workload unusable, or lets outside input exhaust memory or CPU; "
                 "high — a clear slowdown at realistic sizes; medium and low — improvements. Judge with the data sizes "
                 "this code really sees; no micro-optimisations.")},
+    'frontend': {
+        'title': {'en': 'Frontend developer', 'tr': 'Ön yüz geliştirici'},
+        'about': {'en': 'builds the milestones about what users see and touch',
+                  'tr': 'kullanıcının gördüğü ve dokunduğu taşları inşa eder'},
+        'stage': 'develop', 'block_on': [],
+        'job': ("Your milestones are about what the user sees and touches: pages and components, styles and layout, "
+                "client-side state and routing, forms and their validation, calls to the API and how errors and loading "
+                "look. Keep it accessible (labels, keyboard, contrast) and responsive, follow the project's existing UI "
+                "conventions, and cover the behaviour with front-end tests.")},
+    'backend': {
+        'title': {'en': 'Backend developer', 'tr': 'Arka yüz geliştirici'},
+        'about': {'en': 'builds the milestones about the server, data and APIs',
+                  'tr': 'sunucu, veri ve API taşlarını inşa eder'},
+        'stage': 'develop', 'block_on': [],
+        'job': ("Your milestones are about the server: APIs and their contracts, business logic, the data model and its "
+                "migrations, background jobs and integrations. Validate input and check authorisation on the server, keep "
+                "migrations reversible, return errors that do not leak internals, and cover the behaviour with tests that "
+                "exercise the API or the service layer.")},
+    'devops': {
+        'title': {'en': 'DevOps engineer', 'tr': 'DevOps mühendisi'},
+        'about': {'en': 'keeps the build, CI and deployment files working with each milestone',
+                  'tr': 'derleme, CI ve dağıtım dosyalarını her taşla çalışır tutar'},
+        'stage': 'build', 'block_on': [],
+        'job': ("Keep the path to production working for this milestone: Dockerfile and compose files, CI configuration, "
+                "build and deploy scripts, health checks, and the environment variables the code now needs (documented in "
+                "an example file with placeholder values, never real ones). When the milestone needs none of this, say so "
+                "and change nothing. Verify what you changed when the tools are there (build the image, validate the CI "
+                "file, run the compose stack's health check); never deploy, push images or touch real environments.")},
 }
 
 TEMPLATES = {
@@ -175,9 +203,16 @@ TEMPLATES = {
                         "behaviour beyond the fix."),
               'replan': ("This is a security audit: if SECURITY_AUDIT.md lists critical or high findings that no remaining "
                          "milestone covers, amend the plan to add one milestone per finding, most severe first.")},
+    'product': {'title': {'en': 'Product crew', 'tr': 'Ürün ekibi'},
+                'about': {'en': 'Frontend and backend developers split the milestones; a Tester and a DevOps engineer '
+                                'take each one to a deployable state.',
+                          'tr': 'Ön yüz ve arka yüz geliştiriciler taşları paylaşır; Testçi ve DevOps mühendisi her '
+                                'taşı dağıtılabilir hâle getirir.'},
+                'team': ['frontend', 'backend', 'devops'], 'tester': True, 'brief': '', 'replan': ''},
 }
 
 STAGE_RULES = {
+    'develop': '',              # a developer: the Developer's charter with its specialty (crew.charter)
     'build': ("You work on each milestone after the Developer, in the same workspace. Make only the changes your job "
               "calls for; never delete or weaken tests; do not commit — the orchestrator commits after review. If the "
               "Developer's work keeps you from doing your job, report it as a problem instead of rewriting it."),
