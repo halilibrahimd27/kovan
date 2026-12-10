@@ -340,13 +340,16 @@ object with `v` (schema version, now 1), `ts` (ms), `crew` and `kind`:
 | `kind` | What it records |
 | --- | --- |
 | `state` | a change of phase, step, milestone, pause or reason |
-| `turn` | a finished role turn (and each scout run): role, step, milestone, attempt, session, model, effort, tokens (`usage`, per-model `meta`), the JSON decision it returned (`reply`) |
+| `turn` | a finished role turn (and each scout run): role, step, milestone, attempt, session, model, effort, tokens (`usage`, per-model `meta`), the JSON decision it returned (`reply`), and two digests: `prompt_sha` (the exact task text sent) and `prompts` (the version of every charter, contract, role job and template, `kovan/prompts.py`) |
 | `scan` | the security scans before a gate: command, exit code, seconds, tree, output |
 | `advisor` | the advisor's plan review or blocker answer: decision, text, tokens |
 | `commit` / `milestone` | a commit (files, lines added and deleted) and a finished milestone (attempts, usage, findings) |
 | `usage` | a new usage reading (5-hour and 7-day percent with their reset times) |
 | `action` | what you did: approve, retry, skip, pause, a note, a settings change |
 | `board` | every boardroom line, in full |
+
+The prompt texts live in `kovan/prompts.py`; change any of them and `prompts` changes, so results can be grouped by the
+prompts that produced them. `python3 -m kovan.replay` records the same two digests with every case.
 
 ### One goal after another
 

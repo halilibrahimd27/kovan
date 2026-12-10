@@ -133,6 +133,7 @@ def run_case(args, case, out_dir):
         prompt, c, role = task(args, case, diff, scanned, note)
         record = {k: v for k, v in case.items() if k not in ('repo',)}
         record.update(case=case['id'], tree=tree, diff_chars=len(diff), prompt_chars=len(prompt), diff_cut=bool(note),
+                      prompt_sha=crew.prompt_sha(prompt), prompts=crew.PROMPT_VERSION,
                       config={'model': args.model, 'effort': args.effort, 'scan': bool(args.scan), 'role': args.role,
                               'lang': c['options']['lang'], 'cut_note': not args.no_cut_note},
                       scan_code=scanned['code'] if scanned else None, scan_seconds=scanned['seconds'] if scanned else None)
