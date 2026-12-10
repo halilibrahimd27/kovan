@@ -1788,7 +1788,8 @@ class Crews:
                 self.interrupt_active(crew)
                 crew.update(wait=None, attention=None, reason=None, phase='building')
                 plan = crew['plan']['milestones']
-                plan[crew['current']]['status'] = 'skipped'
+                if plan[crew['current']]['status'] != 'done':     # a finished milestone's replan is skipped, not it
+                    plan[crew['current']]['status'] = 'skipped'
                 self.say(crew, 'you', 'Skip “%s”.' % plan[crew['current']]['title'], kind='decision', save=False)
                 self.advance_milestone(crew)
             elif action == 'pause' and phase not in FINISHED + ('paused',):
@@ -2302,6 +2303,10 @@ class Crews:
             crew.update(phase='building', reason=None, attention=None)      # push / wait for the CI again
         elif crew.get('plan') and plan and crew['current'] >= len(plan):
             crew.update(phase='building', reason=None, attention=None)      # e.g. open the pull request again
+        elif crew.get('plan') and plan and plan[crew['current']]['status'] == 'done':
+            # The Planner's turn after a finished milestone (it escalated, or its reply failed): ask it again, with your
+            # answer; the finished milestone is not done a second time.
+            crew.update(phase='building', step='replan', reason=None, attention=None)
         elif crew.get('plan') and plan:
             cur = plan[crew['current']]
             cur['attempts'] = 0
@@ -2568,10 +2573,10 @@ class Crews:
                 'remaining milestones; "split" when the next one is genuinely too big; "escalate" when a human must '
                 'decide. JSON shape: {"action": "continue" | "amend" | "split" | "escalate", "reason": str, '
                 '"milestones": [only for amend/split: the full new list of REMAINING milestones, same shape as in the '
-                'plan], "question": "only for escalate"}%s' % (
+                'plan], "question": "only for escalate"}%s%s' % (
                     m['title'], outcome, milestones_text(remaining),
                     ('\n\n' + TEMPLATES[crew['template']]['replan']) if TEMPLATES.get(crew.get('template') or '', {}).get('replan')
-                    else ''))
+                    else '', ('\n\nThe operator says:\n' + crew['feedback']) if crew.get('feedback') else ''))
 
     # ---- reply handlers
     def on_ideas(self, crew, data, raw):
@@ -3576,6 +3581,12 @@ def check_invariants(crew, before=None):
         out.append('unfinished milestone before the current one: %r' % states[:i + 1])
     if any(m.get('status') == 'done' and not m.get('done_at') for m in plan):
         out.append('a done milestone without done_at')
+    if plan and i < len(plan) and (phase == 'building' or phase == 'paused' and crew.get('paused_from') == 'building'):
+        want = {'replan': ('done',), 'develop': ('pending', 'active'), None: MILESTONE_STATES}.get(step, ('active',))
+        if states[i] not in want:
+            out.append('step %s with the current milestone %s' % (step, states[i]))
+    if wait and wait.get('role') not in (crew.get('roles') or {}):
+        out.append('waiting for %s, which has no session' % wait.get('role'))
     if phase == 'done' and (wait or any(s not in ('done', 'skipped') for s in states)):
         out.append('done with work left')
     if phase == 'stopped' and wait:

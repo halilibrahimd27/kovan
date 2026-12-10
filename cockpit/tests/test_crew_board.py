@@ -113,6 +113,17 @@ class BoardStorageTests(CrewTestCase):
             crew.Crews(self.state)
             self.assertEqual([e['text'] for e in self.lines(board)], ['line 8', 'line 9'])   # cut to the last entries
 
+    def test_the_tail_is_read_from_the_end_of_a_long_file(self):
+        path = os.path.join(self.tmp, 'long.jsonl')
+        with open(path, 'w', encoding='utf-8') as f:
+            for i in range(300):
+                f.write(crew.board_line({'id': i, 'text': 'é' * (i % 7) * 900}))
+        entries, size, whole = crew.read_tail(path, 25)
+        self.assertEqual([e['id'] for e in entries], list(range(275, 300)))
+        self.assertEqual((size, whole), (os.path.getsize(path), True))
+        self.assertEqual([e['id'] for e in crew.read_tail(path, 1000)[0]], list(range(300)))
+        self.assertEqual(crew.read_tail(os.path.join(self.tmp, 'missing.jsonl'), 5), ([], 0, True))
+
     def test_crew_files_are_written_atomically(self):
         c = self.new()
         path, _ = self.files(c)

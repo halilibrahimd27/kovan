@@ -91,6 +91,7 @@ class SimSession:
     def send(self, text, images):
         self.sent.append(text)
         self.sim.prompts.append((self.sid, text))
+        self.sim.late_notes(self, text)
         if self.status != 'working':        # a message to a working session joins its turn (a note mid-turn)
             phase = (self.sim.crew or {}).get('phase')
             if phase not in crew.WORKING:     # recorded, not raised: a background step would turn it into a blocker
@@ -209,7 +210,14 @@ class SimCrews(crew.Crews):
 
     def complete(self, c, m, sha, note=''):
         self.sim.completed[m['id']] += 1
+        self.sim.done_at[m['id']] = self.sim.clock.t
         return super().complete(c, m, sha, note)
+
+    def shift_report(self, c):
+        before = c.get('report')
+        super().shift_report(c)
+        if c.get('report') is not before:
+            self.sim.reported[c['report']['id']] += 1
 
     def pending_notes(self, c, role):
         before = {id(n) for n in c.get('notes') or [] if n['delivered']}
@@ -232,18 +240,19 @@ class Sim:
         self.clock = Clock(start)
         self.jobs, self.git, self.meter = Jobs(), FakeGit(), None
         self.prompts, self.saves, self.events = [], 0, []
-        self.completed, self.deliveries = collections.Counter(), collections.Counter()
+        self.completed, self.deliveries, self.reported = collections.Counter(), collections.Counter(), collections.Counter()
         self.push_ok = lambda: True
         self.pushes = []
-        self.reject, self.block, self.limit_hits, self.milestones, self.amend = 0.0, 0.0, 0.0, 4, 0.0
+        self.reject, self.block, self.limit_hits, self.milestones, self.amend, self.no_json = 0.0, 0.0, 0.0, 4, 0.0, 0.0
         self.violations, self.ticks, self.problems, self.note_at, self.hold = [], 0, [], {}, None
+        self.note_time, self.done_at, self.script = {}, {}, {}
         self.tmp = tempfile.mkdtemp(prefix='kovan-sim-')
         self.state, self.work = os.path.join(self.tmp, 'state'), os.path.join(self.tmp, 'work')
         self.patches = []
         manager = SimManager(self)
         for target, name, value in ((crew, 'time', self.clock), (server, 'time', self.clock), (trace, 'time', self.clock),
                                     (crew, 'threading', self.jobs), (crew, 'git', self.git), (crew, 'scout_run', None),
-                                    (crew, 'advise', self.advise),
+                                    (crew, 'advise', self.advise), (ci, 'wait', self.ci_wait),
                                     (ci, 'push', self.push), (ci, 'snapshot', lambda d, n: None),
                                     (ci, 'prepare', self.prepare), (ci, 'remote_url', lambda d: None),
                                     (server, 'MANAGER', manager), (server, 'STORE', FakeStore()),
@@ -282,6 +291,13 @@ class Sim:
                            'reason': 'roadmap'}), None, ''
         return '', None, 'unknown question'
 
+    def ci_wait(self, directory, options, git_info, sha, still_wanted, poll=20, first_seen_limit=300, sleep=None):
+        """The CI on a pushed commit: mostly green, sometimes red, now and then no result at all."""
+        if not still_wanted():
+            return None
+        r = self.rng.random()
+        return ci.Status('green' if r < 0.8 else 'red' if r < 0.95 else 'none', 'pipeline #%d' % self.ticks, 'a job failed')
+
     def turn_seconds(self, s):
         role = self.role_of(s)
         base = {'developer': 40, 'reviewer': 15, 'planner': 15}.get(role, 10) * 60
@@ -299,6 +315,10 @@ class Sim:
         if self.meter.five >= 100 or self.rng.random() < self.limit_hits:
             return LIMIT_TEXT                       # the account hit the limit: the turn ends with Claude Code's line
         self.meter.turn(role)
+        if self.script.get(step):
+            return self.script[step].pop(0)
+        if self.rng.random() < self.no_json:
+            return 'I looked at it and I think it is fine.'      # no JSON: kovan asks once more, then blocks
         if step == 'ideas':
             return fenced({'ideas': [{'title': 'Idea %d' % i, 'summary': 'x', 'total': 70} for i in range(2)]})
         if step == 'plan':
@@ -314,6 +334,8 @@ class Sim:
                 return fenced({'verdict': 'changes', 'summary': 'Needs a test.', 'issues': []})
             return fenced({'verdict': 'approve', 'summary': 'Good.', 'issues': [], 'commit_message': 'feat: a step'})
         if step == 'replan':
+            if self.rng.random() < self.block:
+                return fenced({'action': 'escalate', 'reason': 'unclear', 'question': 'Which database?'})
             if self.rng.random() < self.amend:
                 return fenced({'action': 'amend', 'reason': 'tighter', 'milestones': [
                     {'title': 'Amended %d' % i, 'goal': 'x', 'acceptance': ['works']} for i in range(self.rng.randint(1, 2))]})
@@ -321,6 +343,18 @@ class Sim:
         if step == 'test' and self.rng.random() < self.reject:
             return fenced({'status': 'fail', 'summary': 'a test fails', 'failures': 'test_x'})
         return fenced({'status': 'done', 'verdict': 'approve', 'summary': 'ok', 'findings': []})
+
+    def late_notes(self, s, text):
+        """A message to a role carries every note that waits for it (for it or everyone, for now or no milestone)."""
+        c, role = self.crew, self.role_of(s)
+        if not c or not role or text.startswith('Operator note: '):
+            return
+        plan = (c.get('plan') or {}).get('milestones') or []
+        current = plan[c['current']]['id'] if 0 <= c.get('current', 0) < len(plan) else None
+        late = [n['text'] for n in c.get('notes') or [] if not n['delivered'] and n.get('role') in (None, role)
+                and n.get('milestone') in (None, current)]
+        if late:
+            self.problems.append('%s got a message without the notes that wait for it: %s (%s)' % (role, late, text[:60]))
 
     def finish_turns(self):
         for s in list(server.MANAGER.sessions.values()):
@@ -368,6 +402,7 @@ class Sim:
             self.jobs.queue.remove(ready[0])
             name, fn = ready[0]
             self.log('job ' + name)
+            self._active = self.clock.t
             fn()
             self.check('job ' + name)
 
@@ -406,12 +441,14 @@ class Sim:
                 return True
         return False
 
-    def restart(self, sessions_survive=False):
-        """kovan restarts: background steps die with it, the crews load from the state dir; the role sessions are gone
-        too, or kept running by the session holder."""
+    def restart(self, sessions_survive=False, down=0):
+        """kovan restarts after ``down`` seconds off: background steps die with it, the crews load from the state dir;
+        the role sessions are gone too, or kept running by the session holder."""
         self.log('restart')
         self.restarted = True
         self.jobs.queue.clear()
+        self.clock.t += down
+        self._active = self.clock.t
         if not sessions_survive:
             server.MANAGER.restart()
         self.crews = SimCrews(self, self.state)
@@ -435,7 +472,7 @@ class Sim:
     def note(self, text, role=None, milestone=None):
         self.log('note ' + text)
         self.crews.note(self.crew['id'], text, role, milestone)
-        self.note_at[text] = len(self.prompts)
+        self.note_at[text], self.note_time[text] = len(self.prompts), self.clock.t
         self.check('note')
 
     def reports(self):
@@ -583,6 +620,33 @@ class RegressionTests(unittest.TestCase):
         sim.act('resume')
         self.assertEqual((sim.crew['phase'], sim.crew['reason']), ('blocked', reason))
 
+    def escalated(self):
+        sim = self.sim(replan='always')
+        sim.script['replan'] = [fenced({'action': 'escalate', 'reason': 'unclear', 'question': 'Which database?'})]
+        sim.run(sim.clock.t + DAY, stop=lambda c: c['phase'] == 'blocked')
+        self.assertEqual(sim.crew['reason'], 'Planner asks: Which database?')
+        return sim
+
+    def test_after_the_planner_escalates_retry_asks_it_again_and_keeps_the_finished_milestone(self):
+        # Retry sent the finished milestone back to its Developer: it was done, and committed, a second time.
+        sim = self.escalated()
+        first = sim.crew['plan']['milestones'][0]
+        sim.act('retry', 'Use SQLite.')
+        sim.run(sim.clock.t + DAY, stop=lambda c: c['phase'] == 'done')
+        self.assertEqual((sim.crew['phase'], first['status']), ('done', 'done'))
+        self.assertEqual(set(sim.completed.values()), {1})
+        self.assertEqual(len(sim.git.commits), 2)
+        replans = [p for _, p in sim.prompts if 'just finished' in p]
+        self.assertIn('The operator says:\nUse SQLite.', replans[1])
+        self.assertFalse(any('Milestone 1 of 2' in p for _, p in sim.prompts[2:]), 'milestone 1 again')
+
+    def test_skipping_after_the_planner_escalates_keeps_the_finished_milestone(self):
+        sim = self.escalated()
+        sim.act('skip')
+        self.assertEqual([m['status'] for m in sim.crew['plan']['milestones']], ['done', 'pending'])
+        sim.run(sim.clock.t + DAY, stop=lambda c: c['phase'] == 'done')
+        self.assertEqual([m['status'] for m in sim.crew['plan']['milestones']], ['done', 'done'])
+
     def test_stopping_a_paused_crew_clears_the_pause(self):
         sim = self.sim(start_at=int((local(0, '10:00', BASE) + 3 * HOUR) * 1000))
         self.assertEqual(sim.crew['pause_kind'], 'scheduled')
@@ -685,7 +749,7 @@ class RandomRunTests(unittest.TestCase):
     def drive(self, sim, rng):
         sim.milestones = rng.randint(1, 4)
         sim.reject, sim.block, sim.limit_hits = rng.choice((0, 0.2, 0.4)), rng.choice((0, 0, 0.1)), rng.choice((0, 0, 0.05))
-        sim.amend = rng.choice((0, 0, 0.3))
+        sim.amend, sim.no_json = rng.choice((0, 0, 0.3)), rng.choice((0, 0, 0.1))
         sim.meter.week, sim.meter.week_reset = rng.choice((0, 60, 90)), sim.clock.t + rng.randrange(1, 3 * DAY)
         start = rng.random()
         hours = None if start < 0.4 else {'days': sorted(rng.sample(range(7), rng.randint(3, 7))),
@@ -695,7 +759,8 @@ class RandomRunTests(unittest.TestCase):
                     milestone_approval=rng.random() < 0.2, plan_approval=rng.random() < 0.3, tester=rng.random() < 0.2,
                     team=rng.choice((None, None, ['security'], ['docs'], ['performance', 'security'])))
         if rng.random() < 0.5:
-            opts.update(branch='kovan/sim', push=True, push_command='push {branch}')
+            opts.update(branch='kovan/sim', push=True, push_command='push {branch}', pr=rng.random() < 0.3,
+                        ci=rng.random() < 0.3, ci_command='ci-status {sha}')
             fail_until = sim.clock.t + rng.randrange(0, DAY)
             sim.push_ok = lambda: sim.clock.t >= fail_until or rng.random() < 0.3
         if rng.random() < 0.25:
@@ -732,7 +797,7 @@ class RandomRunTests(unittest.TestCase):
                 n_notes += 1
                 sim.note('note %d' % n_notes, role, ms)
             elif r < 0.065:
-                sim.restart(sessions_survive=rng.random() < 0.4)
+                sim.restart(sessions_survive=rng.random() < 0.4, down=rng.choice((0, 0, 600, 3 * HOUR, 13 * HOUR)))
                 c = sim.crew
             elif r < 0.068:
                 sim.meter.use(rng.choice((30, 60, 100)), rng.choice((0, 10)))
@@ -745,6 +810,7 @@ class RandomRunTests(unittest.TestCase):
                 sim.act('stop')
         self.assertTrue(all(v <= 1 for v in sim.completed.values()), ('milestone completed twice', sim.completed))
         self.assertTrue(all(v <= 1 for v in sim.deliveries.values()), ('note delivered twice', sim.deliveries))
+        self.assertTrue(all(v == 1 for v in sim.reported.values()), ('a shift reported twice', sim.reported))
         hours_run = max((sim.clock.t - began) / HOUR, 1)
         self.assertLess(sim.saves / hours_run, 60, ('busy loop?', sim.saves, hours_run))
         if c['phase'] == 'done':
@@ -755,7 +821,8 @@ class RandomRunTests(unittest.TestCase):
                 # was finished (one that was skipped, or ended before a role got another task, may keep its note)
                 if n.get('milestone') is None and n.get('role') is None and sim.note_at[n['text']] < last or \
                         n.get('role') == 'planner' and n.get('milestone') in {None} | done and \
-                        c['plan']['milestones'][-1]['status'] == 'done':
+                        c['plan']['milestones'][-1]['status'] == 'done' and \
+                        sim.note_time[n['text']] < sim.done_at.get(c['plan']['milestones'][-1]['id'], 0):
                     self.assertTrue(n['delivered'], ('note never delivered', n, c['phase']))
         if c['phase'] == 'done':
             plan = c['plan']['milestones']
