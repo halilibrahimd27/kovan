@@ -126,6 +126,9 @@ class CrewTestCase(unittest.TestCase):
         end = time.time() + timeout
         while time.time() < end:
             self.crews.tick()
+            with self.crews.lock:
+                broken = crew.check_invariants(c)          # the state rules hold after every tick (crew.py)
+            self.assertEqual(broken, [], '%s / %s' % (c['phase'], c.get('step')))
             if until(c):
                 return
             time.sleep(0.02)

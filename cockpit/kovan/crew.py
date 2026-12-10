@@ -20,6 +20,7 @@ import shlex
 import secrets
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -108,7 +109,8 @@ SECRET_RULES = ('Read(**/.env)', 'Edit(**/.env)', 'Write(**/.env)', 'Read(**/.en
 ADVISOR_TIMEOUT = 1500
 CI_POLL = 20                # seconds between two looks at the CI
 CI_FIRST_SEEN = 300         # give up when no CI result at all appears for a commit within this many seconds
-BOARD_LIMIT = 800
+BOARD_LIMIT = 800           # boardroom entries a crew keeps in memory (and in its views); the rest stay in its board file
+BOARD_FILE_MAX = 8 << 20    # a board file larger than this is cut to its last BOARD_LIMIT entries when kovan starts
 REPLY_TIMEOUT = 3 * 3600
 
 
@@ -820,6 +822,38 @@ def now_ms():
     return int(time.time() * 1000)
 
 
+def board_line(entry):
+    return json.dumps(entry, ensure_ascii=False, separators=(',', ':')) + '\n'
+
+
+def read_tail(path, limit):
+    """The last ``limit`` JSON objects of a JSON-lines file, read from its end: (entries, file size, whether the file
+    ends with a whole line). Lines that do not parse are skipped."""
+    try:
+        with open(path, 'rb') as f:
+            size = f.seek(0, os.SEEK_END)
+            pos, data = size, b''
+            while pos > 0 and data.count(b'\n') <= limit:
+                n = min(1 << 16, pos)
+                pos -= n
+                f.seek(pos)
+                data = f.read(n) + data
+    except OSError:
+        return [], 0, True
+    lines = data.split(b'\n')
+    if pos > 0:
+        lines = lines[1:]                   # the first line read may be cut
+    out = []
+    for raw in lines:
+        try:
+            entry = json.loads(raw) if raw.strip() else None
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            out.append(entry)
+    return out[-limit:], size, data.endswith(b'\n') or not data
+
+
 def extract_json(text):
     """The last JSON object in a reply: a ```json block if present, else the last balanced {...}."""
     text = text or ''
@@ -1128,6 +1162,7 @@ class Crews:
         self.retrying = set()   # crew ids whose unpushed commits are being pushed again
         self.preflighted = set()  # crew ids whose commands were checked since kovan started (see preflight)
         self.role_index = {}
+        self.inline_board = set()   # crews whose JSON still holds the board (an earlier kovan): moved out on their next save
         if not read_only and os.path.isdir(self.dir):
             for name in sorted(os.listdir(self.dir)):
                 if name.endswith('.json'):
@@ -1135,6 +1170,7 @@ class Crews:
                         with open(os.path.join(self.dir, name), encoding='utf-8') as f:
                             crew = json.load(f)
                         if isinstance(crew, dict) and crew.get('id'):
+                            self.load_board(crew)
                             self.items[crew['id']] = crew
                     except (OSError, ValueError):
                         server.log('could not read crew %s' % name)
@@ -1170,14 +1206,64 @@ class Crews:
         self.revision += 1
         self.reindex()
         server.BUS.publish({'type': 'crew', 'id': crew['id']})
-        if self.read_only:
-            return
+        if self.read_only or self.items.get(crew['id']) is not crew:
+            return                  # (a background step that ends after you deleted the crew must not bring it back)
         os.makedirs(self.dir, mode=0o700, exist_ok=True)
-        path = os.path.join(self.dir, crew['id'] + '.json')
-        tmp = path + '.tmp'
-        with open(tmp, 'w', encoding='utf-8') as f:
-            json.dump(crew, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, path)
+        if crew['id'] in self.inline_board:
+            # The first save after an upgrade: the whole board goes to the board file, then the JSON without it.
+            self.write_private(self.board_path(crew['id']), ''.join(board_line(e) for e in crew.get('board') or []))
+            self.inline_board.discard(crew['id'])
+        self.write_private(os.path.join(self.dir, crew['id'] + '.json'),
+                           json.dumps({k: v for k, v in crew.items() if k != 'board'}, ensure_ascii=False, indent=1))
+
+    def write_private(self, path, text):
+        """Replace a state file atomically (a crash leaves the old one or the new one), readable by you only."""
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.' + os.path.basename(path) + '.', suffix='.tmp')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                f.write(text)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
+
+    # ---- the boardroom: an append-only board file per crew (<id>.board.jsonl, 0600); the last BOARD_LIMIT entries
+    # stay in crew['board'] for every reader (views, notifications, shift reports), the JSON file no longer holds them.
+    def board_path(self, crew_id):
+        return os.path.join(self.dir, crew_id + '.board.jsonl')
+
+    def append_board(self, crew, entry):
+        if self.read_only or self.items.get(crew['id']) is not crew:
+            return
+        try:
+            os.makedirs(self.dir, mode=0o700, exist_ok=True)
+            fd = os.open(self.board_path(crew['id']), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+            try:
+                os.write(fd, board_line(entry).encode('utf-8'))
+            finally:
+                os.close(fd)
+        except OSError as e:
+            server.log('could not write the board of crew %s: %s' % (crew['id'], e))
+
+    def load_board(self, crew):
+        """The crew's recent board from its board file. A JSON an earlier kovan wrote still holds its board: it is kept as
+        it is (plus any line the board file got after it) and moved to the board file on the next save."""
+        path = self.board_path(crew['id'])
+        tail, size, whole = read_tail(path, BOARD_LIMIT)
+        if isinstance(crew.get('board'), list):
+            seen = {e.get('id') for e in crew['board'] if isinstance(e, dict)}
+            crew['board'] = (crew['board'] + [e for e in tail if e.get('id') not in seen])[-BOARD_LIMIT:]
+            self.inline_board.add(crew['id'])
+            return
+        crew['board'] = tail
+        if size > BOARD_FILE_MAX or (size and not whole):
+            try:                    # cut a board file that grew too large; drop a line a crash left half written
+                self.write_private(path, ''.join(board_line(e) for e in tail))
+            except OSError:
+                pass
 
     def directories(self):
         return sorted({c['dir'] for c in self.items.values() if c.get('dir')})
@@ -1212,6 +1298,7 @@ class Crews:
             return
         board.append({'id': secrets.token_hex(4), 'ts': now_ms(), 'speaker': speaker, 'to': to, 'kind': kind,
                       'text': server.clip(text, 6000), 'milestone': milestone})
+        self.append_board(crew, board[-1])
         self.trace(crew, 'board', speaker=speaker, to=to, board_kind=kind, milestone=milestone, text=text)
         del board[:-BOARD_LIMIT]
         if save:
@@ -1363,7 +1450,8 @@ class Crews:
                 self.interrupt_active(crew)
                 crew.update(wait=None, attention=None, reason=None, phase='building')
                 plan = crew['plan']['milestones']
-                plan[crew['current']]['status'] = 'skipped'
+                if plan[crew['current']]['status'] != 'done':     # a finished milestone's replan is skipped, not it
+                    plan[crew['current']]['status'] = 'skipped'
                 self.say(crew, 'you', 'Skip “%s”.' % plan[crew['current']]['title'], kind='decision', save=False)
                 self.advance_milestone(crew)
             elif action == 'pause' and phase not in FINISHED + ('paused',):
@@ -1374,11 +1462,12 @@ class Crews:
                 if s and s.status == 'working':
                     self.interrupt_active(crew)
                     crew['wait'] = dict(wait, resume=True)
-                crew.update(paused_from=phase, phase='paused', reason='paused by you', resume_at=None, pause_kind=None)
+                crew.update(paused_from=phase, phase='paused', reason='paused by you', resume_at=None, pause_kind=None,
+                            paused_reason=crew.get('reason'))   # what a waiting crew waits for comes back on resume
                 self.say(crew, 'you', 'Pause.', kind='decision')
             elif action == 'resume' and phase == 'paused':
-                crew.update(phase=crew.get('paused_from') or 'planning', reason=None, resume_at=None, paused_from=None,
-                            pause_kind=None)
+                crew.update(phase=crew.get('paused_from') or 'planning', reason=crew.pop('paused_reason', None),
+                            resume_at=None, paused_from=None, pause_kind=None)
                 self.say(crew, 'you', 'Resume.', kind='decision')
                 self.preflight(crew)
             elif action == 'rename':
@@ -1387,7 +1476,7 @@ class Crews:
                 self.next_goal(crew, feedback, branch, name)
             elif action == 'stop' and phase not in FINISHED:
                 self.interrupt_active(crew)
-                crew.update(phase='stopped', reason='stopped by you', wait=None)
+                crew.update(phase='stopped', reason='stopped by you', wait=None, resume_at=None, pause_kind=None)
                 self.say(crew, 'you', 'Stop the crew.', kind='decision')
                 self.run_idle(crew)
             elif action == 'delete':
@@ -1405,15 +1494,17 @@ class Crews:
                 self.revision += 1
                 self.reindex()
                 if not self.read_only:
-                    try:
-                        os.remove(os.path.join(self.dir, crew_id + '.json'))
-                    except OSError:
-                        pass
+                    for path in (os.path.join(self.dir, crew_id + '.json'), self.board_path(crew_id)):
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
                 server.BUS.publish({'type': 'crew', 'id': crew_id})
                 server.log('action: crew deleted %s' % crew_id)
                 return {'ok': True}
             else:
                 raise server.KovanError('“%s” is not possible while the crew is %s' % (action, phase.replace('_', ' ')), 409)
+            self.save(crew)         # some actions change the crew after their boardroom line (next goal, rename, feedback)
             server.log('action: crew %s %s' % (crew_id, action))
             return self.detail(crew)
 
@@ -1573,6 +1664,8 @@ class Crews:
 
     def ask(self, crew, role, step, task, to=None):
         """Send a task to a role. Returns False when the role is busy (try again on the next tick)."""
+        if crew['phase'] not in WORKING:
+            return False            # paused or stopped while a background step prepared the task: it comes on resume
         if self.off_hours(crew) or self.quota_exceeded(crew):
             return False
         s = self.role_session(crew, role)
@@ -1823,8 +1916,23 @@ class Crews:
 
     def block(self, crew, reason):
         with self.lock:
-            crew.update(phase='blocked', reason=reason)
+            self.move(crew, 'blocked', reason=reason)
             self.say(crew, 'kovan', 'Blocked: ' + reason + ' — retry, skip or stop when you are ready.', kind='blocked')
+
+    def move(self, crew, phase, **fields):
+        """A phase change a background step (check, diff, scans, commit, CI, request) may make when it ends. You may
+        have stopped or paused the crew while it ran: a stopped crew stays stopped; a paused one stays paused and
+        resumes into the new phase — unless the step blocked it or finished the goal, which needs you anyway."""
+        held = crew['phase']
+        if held == 'stopped' or (held == 'paused' and phase not in ('blocked', 'done')):
+            reason = fields.pop('reason', None)
+            crew.update(fields)
+            if held == 'paused':
+                crew.update(paused_from=phase, paused_reason=reason)
+            return
+        if held == 'paused':
+            crew.update(paused_from=None, pause_kind=None, resume_at=None, paused_reason=None)
+        crew.update(fields, phase=phase)
 
     def step(self, crew):
         self.shift_report(crew)
@@ -1834,11 +1942,17 @@ class Crews:
         if phase == 'done' and self.wants_next(crew):
             crew['next_asked'] = goal_key(crew)
             return self.run_background(crew, 'advisor', self.do_next_goal, None)
+        if phase == 'plan_review' and crew.get('advising'):
+            # The advisor's reading of the plan was lost (kovan restarted, or you paused the crew while it read).
+            return self.run_background(crew, 'advisor', self.do_advise, None)
         if crew.get('unblock'):
-            u = crew.pop('unblock')
+            # Kept until the advisor has answered: a reading lost to a restart or a pause is asked again.
+            u = crew['unblock']
             m = next((x for x in (crew.get('plan') or {}).get('milestones') or [] if x['id'] == u['milestone']), None)
             if phase == 'blocked' and m:
                 return self.run_background(crew, 'advisor', self.do_unblock, dict(m, blocker=u['blocker']))
+            if phase != 'paused':
+                crew.pop('unblock')
         if phase == 'paused' and crew.get('resume_at') and now_ms() >= crew['resume_at']:
             kind = crew.get('pause_kind') or 'quota'
             crew.update(phase=crew.get('paused_from') or 'planning', reason=None, resume_at=None, paused_from=None,
@@ -1879,6 +1993,10 @@ class Crews:
             crew.update(phase='building', reason=None, attention=None)      # push / wait for the CI again
         elif crew.get('plan') and plan and crew['current'] >= len(plan):
             crew.update(phase='building', reason=None, attention=None)      # e.g. open the pull request again
+        elif crew.get('plan') and plan and plan[crew['current']]['status'] == 'done':
+            # The Planner's turn after a finished milestone (it escalated, or its reply failed): ask it again, with your
+            # answer; the finished milestone is not done a second time.
+            crew.update(phase='building', step='replan', reason=None, attention=None)
         elif crew.get('plan') and plan:
             cur = plan[crew['current']]
             cur['attempts'] = 0
@@ -2147,10 +2265,10 @@ class Crews:
                 'remaining milestones; "split" when the next one is genuinely too big; "escalate" when a human must '
                 'decide. JSON shape: {"action": "continue" | "amend" | "split" | "escalate", "reason": str, '
                 '"milestones": [only for amend/split: the full new list of REMAINING milestones, same shape as in the '
-                'plan], "question": "only for escalate"}%s' % (
+                'plan], "question": "only for escalate"}%s%s' % (
                     m['title'], outcome, milestones_text(remaining),
                     ('\n\n' + TEMPLATES[crew['template']]['replan']) if TEMPLATES.get(crew.get('template') or '', {}).get('replan')
-                    else ''))
+                    else '', ('\n\nThe operator says:\n' + crew['feedback']) if crew.get('feedback') else ''))
 
     # ---- reply handlers
     def on_ideas(self, crew, data, raw):
@@ -2184,7 +2302,7 @@ class Crews:
         if crew['options']['plan_approval']:
             advisor = crew['options'].get('advisor')
             if advisor and (self.advisor_approves(crew) or not crew.get('advised')):
-                crew.update(phase='plan_review', reason='the advisor is reading the plan', advised=True)
+                crew.update(phase='plan_review', reason='the advisor is reading the plan', advised=True, advising=True)
                 self.say(crew, 'kovan', 'Asking %s to review the plan before you approve it.' % advisor['name'], to='advisor')
                 return self.run_background(crew, 'advisor', self.do_advise, None)
             crew.update(phase='plan_review', reason='approve the plan')
@@ -2283,7 +2401,10 @@ class Crews:
             else:
                 self.say(crew, 'kovan', 'The advisor could not review the plan: %s' % err, save=False)
             if crew['phase'] != 'plan_review':
+                if crew['phase'] != 'paused':
+                    crew['advising'] = False    # you decided meanwhile; after a pause the advisor reads it again
                 return self.save(crew)
+            crew['advising'] = False
             if text and self.advisor_approves(crew):
                 return self.advisor_decides(crew, text)
             crew['reason'] = 'approve the plan'
@@ -2390,7 +2511,7 @@ class Crews:
         m['unblocks'] = m.get('unblocks', 0) + 1
         crew['unblock'] = {'milestone': m['id'], 'blocker': server.clip(blocker, 4000)}   # the next step asks the advisor
         self.say(crew, 'kovan', 'Asking %s about the blocker before it comes to you (%d of %d).' % (
-            crew['options']['advisor']['name'], m['unblocks'], UNBLOCK_ROUNDS), to='advisor', milestone=m['id'], save=False)
+            crew['options']['advisor']['name'], m['unblocks'], UNBLOCK_ROUNDS), to='advisor', milestone=m['id'])
         return True
 
     def unblock_task(self, crew, m):
@@ -2426,7 +2547,10 @@ class Crews:
             if sid:
                 crew.setdefault('past', []).append({'role': 'advisor', 'sid': sid, 'milestone': m['id']})
             if crew['phase'] != 'blocked':
-                return self.save(crew)                  # you answered the blocker meanwhile
+                if crew['phase'] != 'paused':
+                    crew.pop('unblock', None)
+                return self.save(crew)                  # you answered the blocker meanwhile (or paused: asked again)
+            crew.pop('unblock', None)
             data = extract_json(text or '') or {}
             decision = str(data.get('decision') or '').lower()
             note = server.clip(str(data.get('note') or '').strip(), 4000)
@@ -2517,7 +2641,7 @@ class Crews:
         crew['feedback'] = feedback
         if m['attempts'] >= crew['options']['max_attempts']:
             m['status'] = 'failed'
-            crew.update(phase='blocked', reason='“%s” failed %d times' % (m['title'], m['attempts']), step='develop')
+            self.move(crew, 'blocked', reason='“%s” failed %d times' % (m['title'], m['attempts']), step='develop')
             self.say(crew, 'kovan', 'Escalating: “%s” did not pass after %d attempts. Retry (optionally with a hint), '
                      'skip it, or stop.' % (m['title'], m['attempts']), kind='blocked', milestone=m['id'])
             self.advisor_unblocks(crew, m, 'The milestone did not pass after %d attempts. The last feedback:\n%s' % (
@@ -2637,7 +2761,7 @@ class Crews:
         """Someone edited files after the Reviewer read the diff: unreviewed work must not reach a commit."""
         m['rechecks'] = m.get('rechecks', 0) + 1
         if m['rechecks'] > 2:
-            crew.update(phase='blocked', reason='files keep changing after the review', step='check')
+            self.move(crew, 'blocked', reason='files keep changing after the review', step='check')
             self.say(crew, 'kovan', 'Blocked: files keep changing after the review — retry, skip or stop when you are ready.',
                      kind='blocked', milestone=m['id'])
             return
@@ -2793,8 +2917,9 @@ class Crews:
             # re-reads its whole, ever-growing session — often the most expensive turn of a milestone.)
             self.say(crew, 'kovan', 'Clean milestone — on to the next one without a replan.', save=False)
             return self.advance_milestone(crew)
-        crew['step'] = 'replan' if more else None
-        if not more:
+        # After the last milestone a note waiting for the Planner still gets its turn (it may add a milestone).
+        crew['step'] = 'replan' if more or self.planner_note_waits(crew, m) else None
+        if not crew['step']:
             crew['current'] = len(crew['plan']['milestones'])
         self.save(crew)
 
@@ -2802,10 +2927,13 @@ class Crews:
         """Did the milestone pass at the first attempt, so the plan needs no second look?"""
         if crew['options'].get('replan', 'auto') != 'auto' or TEMPLATES.get(crew.get('template') or '', {}).get('replan'):
             return False
-        if any(not n['delivered'] and n.get('role') == 'planner' and n.get('milestone') in (None, m['id'])
-               for n in crew.get('notes') or []):
+        if self.planner_note_waits(crew, m):
             return False        # a note for the Planner reaches it only in a Planner turn: give it one
         return m.get('attempts', 0) == 0 and not m.get('rechecks') and (m.get('ci') or {}).get('state') in (None, 'green')
+
+    def planner_note_waits(self, crew, m):
+        return any(not n['delivered'] and n.get('role') == 'planner' and n.get('milestone') in (None, m['id'])
+                   for n in crew.get('notes') or [])
 
     def retire_roles(self, crew, m):
         """New milestone, new sessions: the working roles start the next milestone with an empty context — the code,
@@ -2844,7 +2972,7 @@ class Crews:
         with self.lock:
             if not ok:
                 if crew['options'].get('ci'):
-                    crew.update(phase='blocked', reason='push failed: %s' % err)
+                    self.move(crew, 'blocked', reason='push failed: %s' % err)
                     self.say(crew, 'kovan', 'Blocked: push failed: %s — retry, skip or stop when you are ready.' % err,
                              kind='blocked', milestone=m['id'])
                     return
@@ -2964,7 +3092,7 @@ class Crews:
                          kind='check', to='developer', milestone=m['id'], save=False)
                 return self.fail_attempt(crew, m, 'kovan', 'The CI failed on commit %s (%s). Fix it; your fix becomes a '
                                          'new commit on the same branch.\n%s' % (sha[:8], st.summary, st.details[-4000:]))
-            crew.update(phase='blocked', reason='CI: ' + st.summary)
+            self.move(crew, 'blocked', reason='CI: ' + st.summary)
             self.say(crew, 'kovan', 'Blocked: CI: %s — retry, skip or stop when you are ready.' % st.summary, kind='blocked',
                      milestone=m['id'])
 
@@ -2996,7 +3124,7 @@ class Crews:
                 else:
                     self.say(crew, 'kovan', 'Could not open the %s request: push failed: %s' % (kind, err), kind='status',
                              save=False)
-                crew.update(phase='done', reason=None, step=None)
+                self.move(crew, 'done', reason=None, step=None)
                 self.say(crew, 'kovan', 'All milestones are done.', kind='done')
                 self.run_idle(crew)
             return
@@ -3018,7 +3146,7 @@ class Crews:
                 self.say(crew, 'kovan', 'Opened a %s request: %s' % (kind, url), kind='milestone', save=False)
             else:
                 self.say(crew, 'kovan', 'Could not open the %s request: %s' % (kind, msg or err), kind='status', save=False)
-            crew.update(phase='done', reason=None, step=None)
+            self.move(crew, 'done', reason=None, step=None)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
 
@@ -3049,18 +3177,19 @@ class Crews:
         crew['current'] = self.next_pending(crew)
         crew['step'] = 'develop'
         crew['feedback'] = None
+        # After a clean milestone this runs at the end of the commit step, in the background: see move.
         if crew['current'] >= len(crew['plan']['milestones']) and crew['options'].get('pr') and crew.get('git'):
-            crew.update(phase='building', step=None)          # build_step opens the pull request, then finishes
+            self.move(crew, 'building', step=None)            # build_step opens the pull request, then finishes
             self.save(crew)
         elif crew['current'] >= len(crew['plan']['milestones']):
-            crew.update(phase='done', reason=None, step=None)
+            self.move(crew, 'done', reason=None, step=None)
             self.say(crew, 'kovan', 'All milestones are done.', kind='done')
             self.run_idle(crew)
         elif crew['options']['milestone_approval']:
-            crew.update(phase='milestone_review', reason='continue to the next milestone')
+            self.move(crew, 'milestone_review', reason='continue to the next milestone')
             self.say(crew, 'kovan', 'Milestone finished — waiting for you before the next one.', kind='waiting')
         else:
-            crew['phase'] = 'building'
+            self.move(crew, 'building')
             self.save(crew)
 
 
@@ -3076,3 +3205,143 @@ class Runner(threading.Thread):
                 self.crews.tick()
             except Exception as e:  # noqa: BLE001
                 server.log('crew runner error: %r' % e)
+
+
+# ============================================================================ state rules
+# The phases a crew moves through, derived from the code paths above, and what checks them. Tests run
+# check_invariants() after every tick of long simulated runs (tests/test_crew_sim.py); a broken rule is a bug.
+#
+#   phase             what moves it on                                      may go to
+#   ----------------  ----------------------------------------------------  ------------------------------------------
+#   ideating          the Ideator's reply (on_ideas)                        choosing
+#   choosing          you: pick an idea, or ask for more                    planning, ideating
+#   planning          the Planner's reply (on_plan)                         plan_review, building
+#   plan_review       you or the advisor: approve, revise                   building, planning
+#   building          the step loop below; you: skip                        milestone_review, done, blocked
+#   milestone_review  you: continue, skip (milestone_approval)              building, done
+#   blocked           you or the advisor: retry, skip                       building, planning, ideating,
+#                                                                           milestone_review, done
+#   paused            resume_at (hours, quota, scheduled) or you: resume    the phase it was paused from (paused_from);
+#                                                                           blocked, done (a background step)
+#   done              you or the advisor: the next goal                     planning
+#   stopped           nothing (delete only)                                 —
+#
+# Every phase but paused, done and stopped may also go to paused (you; the working phases also at the end of the
+# working hours and at the usage limit) and to stopped (you). An error blocks a crew in any phase but stopped. A step
+# that runs in the background (check, diff, scans, commit, CI, request, advisor) may finish after you paused or
+# stopped the crew: a stopped crew stays stopped and a paused one stays paused (see Crews.move).
+#
+# Steps while building, in pipeline order (pipeline() and next_step()): develop → test (with a Tester) → extra:<role>
+# (build-stage team roles) → check → review → gate:<role> (gate-stage team roles) → commit → ci (with the CI gate) →
+# replan (the Planner; skipped after a clean milestone with replan "auto") → develop of the next milestone. A role
+# that rejects the work sends it back to develop (fail_attempt); max_attempts rejections block the milestone. After
+# the last milestone the step is None: the request is opened (pr) and the crew is done.
+PHASES = WORKING + WAITING_ON_YOU + ('paused',) + FINISHED
+PHASE_MOVES = {
+    'ideating': {'choosing'}, 'choosing': {'planning', 'ideating'}, 'planning': {'plan_review', 'building'},
+    'plan_review': {'building', 'planning'}, 'building': {'milestone_review', 'done', 'blocked'},
+    'milestone_review': {'building', 'done'}, 'blocked': {'building', 'planning', 'ideating', 'milestone_review', 'done'},
+    'paused': set(), 'done': {'planning'}, 'stopped': set()}
+for _phase, _moves in PHASE_MOVES.items():
+    if _phase not in ('paused', 'done', 'stopped'):
+        _moves |= {'paused', 'stopped'}
+    if _phase != 'stopped':
+        _moves.add('blocked')
+del _phase, _moves
+STEPS = ('develop', 'test', 'check', 'review', 'commit', 'ci', 'replan')
+WAIT_STEPS = ('ideas', 'plan', 'develop', 'test', 'extra', 'gate', 'review', 'replan')
+PAUSE_KINDS = (None, 'hours', 'quota', 'scheduled')
+MILESTONE_STATES = ('pending', 'active', 'done', 'skipped', 'failed')
+
+
+def invariant_state(crew):
+    """What check_invariants compares between two moments: the phase, the delivered notes, the finished milestones."""
+    plan = (crew.get('plan') or {}).get('milestones') or []
+    return {'phase': crew.get('phase'), 'paused_from': crew.get('paused_from'),
+            'delivered': {(n.get('ts'), n.get('text')) for n in crew.get('notes') or [] if n.get('delivered')},
+            'done': {m['id'] for m in plan if m.get('status') == 'done'}}
+
+
+def check_invariants(crew, before=None):
+    """The rules a crew's state must keep (see the table above). Returns the broken ones as sentences, [] when all
+    hold. With ``before`` (invariant_state() of an earlier moment) the move between the two is checked too."""
+    out = []
+    phase = crew.get('phase')
+    if phase not in PHASES:
+        return ['unknown phase %r' % phase]
+    if phase == 'paused':
+        kind = crew.get('pause_kind')
+        if kind not in PAUSE_KINDS:
+            out.append('unknown pause kind %r' % kind)
+        if crew.get('paused_from') not in PHASES or crew.get('paused_from') in ('paused', 'stopped'):
+            out.append('paused from %r' % crew.get('paused_from'))
+        if kind and not crew.get('resume_at'):
+            out.append('a %s pause without resume_at' % kind)
+        if not kind and crew.get('resume_at'):
+            out.append('paused by you, yet resume_at is set')
+    elif crew.get('pause_kind') or crew.get('resume_at'):
+        out.append('%s with a pause left over (%s, resume_at %s)' % (phase, crew.get('pause_kind'), crew.get('resume_at')))
+    if phase in WAITING_ON_YOU and not crew.get('reason'):
+        out.append('%s without a reason (what it waits for)' % phase)
+    wait = crew.get('wait')
+    if wait:
+        held = phase == 'paused' and crew.get('paused_from') in WORKING
+        if phase not in WORKING + ('blocked',) and not held:
+            out.append('waiting for a role while %s' % phase)
+        if wait.get('role') not in crew_roles(crew):
+            out.append('waiting for an unknown role %r' % wait.get('role'))
+        if wait.get('step') not in WAIT_STEPS:
+            out.append('waiting for an unknown step %r' % wait.get('step'))
+    plan = (crew.get('plan') or {}).get('milestones') or []
+    i = crew.get('current', 0)
+    if not isinstance(i, int) or not 0 <= i <= max(len(plan), 0):
+        out.append('current %r outside the plan (%d milestones)' % (i, len(plan)))
+        i = 0
+    step = crew.get('step')
+    if step is not None and step not in STEPS and not str(step).startswith(('extra:', 'gate:')):
+        out.append('unknown step %r' % step)
+    if plan and i >= len(plan) and step not in (None, 'develop', 'commit', 'ci'):
+        out.append('step %r after the last milestone' % step)
+    states = [m.get('status') for m in plan]
+    if any(s not in MILESTONE_STATES for s in states):
+        out.append('unknown milestone status in %r' % states)
+    if states.count('active') > 1:
+        out.append('%d active milestones' % states.count('active'))
+    if any(s not in ('done', 'skipped') for s in states[:i]):
+        out.append('unfinished milestone before the current one: %r' % states[:i + 1])
+    if any(m.get('status') == 'done' and not m.get('done_at') for m in plan):
+        out.append('a done milestone without done_at')
+    if plan and i < len(plan) and (phase == 'building' or phase == 'paused' and crew.get('paused_from') == 'building'):
+        want = {'replan': ('done',), 'develop': ('pending', 'active'), None: MILESTONE_STATES}.get(step, ('active',))
+        if states[i] not in want:
+            out.append('step %s with the current milestone %s' % (step, states[i]))
+    if wait and wait.get('role') not in (crew.get('roles') or {}):
+        out.append('waiting for %s, which has no session' % wait.get('role'))
+    if phase == 'done' and (wait or any(s not in ('done', 'skipped') for s in states)):
+        out.append('done with work left')
+    if phase == 'stopped' and wait:
+        out.append('stopped, yet waiting for a role')
+    g = crew.get('git') or {}
+    if not isinstance(g.get('unpushed', 0), int) or g.get('unpushed', 0) < 0:
+        out.append('unpushed is %r' % g.get('unpushed'))
+    if len(crew.get('board') or []) > BOARD_LIMIT:
+        out.append('the board holds %d entries' % len(crew['board']))
+    if any(not isinstance(n.get('delivered'), bool) for n in crew.get('notes') or []):
+        out.append('a note without a delivered flag')
+    if before:
+        was = before['phase']
+        if was != phase:
+            if was == 'paused':
+                ok = phase in (before.get('paused_from'), 'stopped', 'blocked', 'done')
+            else:
+                ok = phase in PHASE_MOVES[was] and (phase != 'paused' or crew.get('paused_from') == was)
+            if not ok:
+                out.append('moved from %s to %s' % (was, phase))
+        present = {(n.get('ts'), n.get('text')): n for n in crew.get('notes') or []}
+        lost = [k for k in before['delivered'] if k in present and not present[k].get('delivered')]
+        if lost:
+            out.append('%d delivered note(s) became undelivered' % len(lost))
+        undone = before['done'] - {m['id'] for m in plan if m.get('status') == 'done'} - (before['done'] - {m['id'] for m in plan})
+        if undone:
+            out.append('finished milestone(s) %s are no longer done' % sorted(undone))
+    return out
