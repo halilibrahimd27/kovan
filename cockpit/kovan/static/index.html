@@ -821,7 +821,7 @@ a.btn,a.btn:visited{color:var(--text);text-decoration:none;display:inline-flex;a
 </dialog>
 <dialog id="crew-settings" class="wide"><form id="crew-settings-form"><h3>Crew settings</h3><p class="muted" style="font-size:12.5px;margin:-4px 0 12px">Models and effort apply to the next session a role starts (with fresh sessions: the next milestone).</p><div data-adv></div>
   <div class="ask-actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Save</button></div></form></dialog>
-<datalist id="model-list"><option value="opus"><option value="sonnet"><option value="haiku"><option value="claude-opus-5-5[1m]"><option value="claude-sonnet-5-5"><option value="claude-fable-5-2"></datalist>
+<datalist id="codex-model-list"></datalist><datalist id="model-list"><option value="opus"><option value="sonnet"><option value="haiku"><option value="claude-opus-5-5[1m]"><option value="claude-sonnet-5-5"><option value="claude-fable-5-2"></datalist>
 <dialog id="confirm-dialog"><h3 id="confirm-title"></h3><div id="confirm-body"></div><div class="ask-actions"><button class="btn" data-close>Cancel</button><button class="btn primary" id="confirm-ok">OK</button></div></dialog>
 <dialog id="output-dialog" class="wide"><h3 id="output-title">Output</h3><div class="source" id="output-sub"></div><pre class="out" id="output-body"></pre><div class="ask-actions"><button class="btn" data-close>Close</button></div></dialog>
 <dialog id="quick-dialog"><form id="quick-form"><h3>Quick prompts</h3><label>One prompt per line. They appear above the message box; clicking one puts it in the box.<textarea name="items" rows="8"></textarea></label><div class="ask-actions"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn primary">Save</button></div></form></dialog>
@@ -850,7 +850,7 @@ const TR={
   'Advanced — models, working hours, start time, commands, branch, advisor':'Gelişmiş — modeller, mesai saatleri, başlama zamanı, komutlar, dal, danışman',
   'Crew settings':'Ekip ayarları','Models and effort apply to the next session a role starts (with fresh sessions: the next milestone).':'Model ve efor, rolün açacağı bir sonraki oturumda geçerli olur (taze oturumlarla: sonraki kilometre taşında).',
   'Save':'Kaydet','Settings saved':'Ayarlar kaydedildi','Could not save the settings':'Ayarlar kaydedilemedi','Edit':'Düzenle',
-  'Role':'Rol','Model':'Model','Effort':'Efor','default':'varsayılan','session default':'oturum varsayılanı','Low':'Düşük','Medium':'Orta','High':'Yüksek','Extra high':'Çok yüksek','Max':'En yüksek',
+  'Role':'Rol','Model':'Model','Effort':'Efor','default':'varsayılan','session default':'oturum varsayılanı','Codex default':'Codex varsayılanı','Low':'Düşük','Medium':'Orta','High':'Yüksek','Extra high':'Çok yüksek','Max':'En yüksek',
   'Fresh sessions every milestone (smaller context, fewer tokens)':'Her kilometre taşında taze oturum (küçük bağlam, daha az token)',
   'Every role may search and read the web':'Her rol web’de arayıp okuyabilir','Work only during working hours':'Yalnız mesai saatlerinde çalış',
   'Mon':'Pzt','Tue':'Sal','Wed':'Çar','Thu':'Per','Fri':'Cum','Sat':'Cmt','Sun':'Paz',
@@ -1186,7 +1186,7 @@ function tok(n){if(n==null)return'—';return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1
 function plain(s){return String(s||'').replace(/```[\s\S]*?```/g,' [code] ').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/^[\s|:\-]+$/gm,' ').replace(/[*`#>]+/g,'').replace(/(^|\s)_+|_+(?=\s|$)/g,'$1').replace(/\s*\|\s*/g,' · ').replace(/(\s·\s)+/g,' · ').replace(/\s+/g,' ').replace(/^ · | · $/g,'').trim();}
 function relSpan(ts,mode){if(!ts)return'';return '<span class="rel" data-ts="'+ts+'" data-mode="'+(mode||'ago')+'">'+(mode==='dur'?dur(Date.now()-ts):mode==='short'?short(ts):ago(ts))+'</span>';}
 function tickTimes(){document.querySelectorAll('.rel').forEach(e=>{const t=+e.dataset.ts;if(!t)return;const m=e.dataset.mode;e.textContent=m==='dur'?dur(Date.now()-t):m==='short'?short(t):ago(t);});}
-function sess(sid){return sid&&S.d?S.d.sessions.find(o=>o.sid===sid):null;}
+function sess(sid){if(!sid||!S.d)return null;const o=S.d.sessions.find(o=>o.sid===sid);if(o||sid.indexOf('codex-'))return o||null;for(const c of S.d.crews||[]){const a=(c.agents||{})[sid];if(a)return a.status==='closed'?null:Object.assign({sid},a);}return null;}
 function colorI(i){return COLORS[i%COLORS.length];}
 function colorOf(sid){const o=sess(sid);return o?colorI(o.color):'var(--faint)';}
 function tag(sid,name){const o=sess(sid);return '<span class="tag" style="--c:'+(o?colorOf(sid):'var(--faint)')+'"'+(o?' data-open="'+sid+'"':'')+' title="'+esc(o?o.name:name)+'">'+esc(o?o.name:(name||'?'))+'</span>';}
@@ -1749,7 +1749,7 @@ function roleColor(r){const k=roleKey(r);if(ROLE_C[k])return ROLE_C[k];let h=0;f
 function roleName(r){const k=roleKey(r);return ROLE_T[k]||String(r||'?').replace(/^./,c=>c.toUpperCase());}
 function initials(n){const base=String(n||'?').replace(/\([^)]*\)/g,' ').trim();   // "ZT (taze oturum)" → ZT
   const w=base.split(/\s+/).map(x=>x.replace(/[^\p{L}\p{N}]/gu,'')).filter(Boolean);if(w.length>2)w.splice(0,w.length-2);if(!w.length)return'?';return (w.length>1?w[0][0]+w[1][0]:(w[0].length<=3?w[0]:w[0][0])).toUpperCase();}
-function shortModel(m){return String(m||'').replace(/^claude-/,'').replace(/-\d{8}$/,'');}
+function shortModel(m){m=String(m||'');if(/^codex:?/.test(m))return 'Codex'+(m.slice(6)?' · '+m.slice(6):'');return m.replace(/^claude:/,'').replace(/^claude-/,'').replace(/-\d{8}$/,'');}
 function phasePill(p){const[l,c]=PHASE[p]||[p,'idle'];return '<span class="pill '+c+'"><i></i>'+esc(l)+'</span>';}
 function crewOf(id){return ((S.d&&S.d.crews)||[]).find(c=>c.id===id)||null;}
 const WAIT_PHASES=['choosing','plan_review','milestone_review','blocked'];
@@ -2039,7 +2039,7 @@ function costText(e){const tr=LANG==='tr',n=e.milestones,pct=n*e.per_milestone,w
 // The goal's budget (crew.budget_view): "12 of 20 points of the weekly limit used"
 function budgetText(b){return LANG==='tr'?'haftalık limitten '+Math.round(b.spent)+' / '+b.limit+' puan kullanıldı'+(b.reached?' — bütçe doldu':''):Math.round(b.spent)+' of '+b.limit+' points of the weekly limit used'+(b.reached?' — budget reached':'');}
 function projectKV(c){const o=c.options||{},m=o.models||{},ef=o.efforts||{},rows=[];
-  const roles=Object.keys(Object.assign({},m,ef));if(roles.length)rows.push(['Models',roles.map(k=>esc(roleName(k))+': <code>'+esc([m[k]||tt('default'),ef[k]].filter(Boolean).join(' · '))+'</code>').join('<br>'),1]);
+  const roles=Object.keys(Object.assign({},m,ef));if(roles.length)rows.push(['Models',roles.map(k=>esc(roleName(k))+': <code>'+esc([m[k]?shortModel(m[k]):tt('default'),ef[k]].filter(Boolean).join(' · '))+'</code>').join('<br>'),1]);
   rows.push(['Fresh sessions',o.fresh?'every milestone':'no']);
   const cwv=o.context_window==null?200000:o.context_window;
   rows.push(['Context ceiling and scout',(cwv?tt('summarised at')+' '+Math.round(cwv/1000)+'k':tt('Claude Code default'))+' · '+tt('Scout')+': '+(o.scout===false?tt('off'):(o.scout_model||'sonnet')+', '+tt('before every milestone'))+(o.batch_nudge?' · '+tt('batching reminder'):'')+(o.handoff?' · '+tt('structured hand-off'):'')+(o.lean_tools?' · '+tt('lean tools'):'')]);
@@ -2176,7 +2176,10 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
     '<div class="row3"><label>Permissions<select name="policy">'+[['safe','Safe'],['ask','Ask'],['trusted','Trusted (never ask)']].map(([k,l])=>'<option value="'+k+'"'+(o.policy===k?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
     '<label>Attempts<input name="max_attempts" type="number" min="1" max="10" value="'+(o.max_attempts||3)+'"></label><label>Check timeout (s)<input name="check_timeout" type="number" min="30" max="7200" value="'+(o.check_timeout||900)+'"></label></div>'+
     '<div class="toggles"><label class="opt"><input type="checkbox" name="milestone_approval"'+(o.milestone_approval?' checked':'')+'> Pause after every milestone</label></div>';
-  out+='<table><thead><tr><th>Role</th><th>Model</th><th>Effort</th></tr></thead><tbody>'+roles.map(([k,l])=>'<tr><td>'+esc(l)+'</td><td><input name="m_'+esc(k)+'" list="model-list" value="'+esc(m[k]||'')+'" placeholder="'+esc(tt('session default'))+'" autocomplete="off" spellcheck="false"></td><td>'+eff('e_'+k,ef[k]||'')+'</td></tr>').join('')+'</tbody></table>';
+  const cliSel=(k,cx)=>'<select name="p_'+esc(k)+'" data-cli aria-label="CLI"><option value="claude">Claude Code</option><option value="codex"'+(cx?' selected':'')+'>Codex</option></select>';
+  out+='<table><thead><tr><th>Role</th><th>CLI</th><th>Model</th><th>Effort</th></tr></thead><tbody>'+roles.map(([k,l])=>{const v=String(m[k]||''),cx=/^codex:/.test(v);
+    return '<tr><td>'+esc(l)+'</td><td>'+cliSel(k,cx)+'</td><td><input name="m_'+esc(k)+'" list="'+(cx?'codex-model-list':'model-list')+'" value="'+esc(v.replace(/^(codex|claude):/,''))+'" placeholder="'+esc(tt(cx?'Codex default':'session default'))+'" autocomplete="off" spellcheck="false"></td><td>'+eff('e_'+k,ef[k]||'')+'</td></tr>';}).join('')+
+    '</tbody></table><p class="muted cli-note" data-cli-note>'+esc(cliNote())+'</p>';
   out+='<div class="toggles"><label class="opt"><input type="checkbox" name="fresh"'+(o.fresh!==false?' checked':'')+'> Fresh sessions every milestone (smaller context, fewer tokens)</label><label class="opt"><input type="checkbox" name="web"'+(o.web?' checked':'')+'> Every role may search and read the web</label>'+
     '<label class="opt"><input type="checkbox" name="replan_always"'+(o.replan==='always'?' checked':'')+'> The Planner reviews every milestone (otherwise only one that needed another attempt)</label></div>';
   const cw=o.context_window==null?200000:o.context_window;
@@ -2209,7 +2212,7 @@ function advHTML(o,roles,mode){o=o||{};const m=o.models||{},ef=o.efforts||{},h=o
   return out;}
 function c_scheduled(o){return o&&o.start_at&&o.start_at>Date.now();}
 function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts={};
-  f.querySelectorAll('[name^="m_"]').forEach(i=>{if(i.value.trim())models[i.name.slice(2)]=i.value.trim();});
+  f.querySelectorAll('[name^="m_"]').forEach(i=>{const k=i.name.slice(2),p=E('p_'+k),v=i.value.trim();if(p&&p.value==='codex')models[k]='codex:'+v;else if(v)models[k]=v;});
   f.querySelectorAll('[name^="e_"]').forEach(i=>{if(i.value)efforts[i.name.slice(2)]=i.value;});
   Object.assign(out,{models,efforts,fresh:E('fresh').checked,web:E('web').checked,context_window:+E('context_window').value||0,scout:E('scout').checked,batch_nudge:E('batch_nudge').checked,handoff:E('handoff').checked,lean_tools:E('lean_tools').checked,scout_model:E('scout_model').value.trim()||'sonnet',replan:E('replan_always').checked?'always':'auto',weekly_pause:+E('weekly_pause').value||95,budget:+E('budget').value||0,
     hours:E('h_on').checked?{days:[...f.querySelectorAll('[name=h_day]:checked')].map(x=>+x.value),start:E('h_start').value,end:E('h_end').value}:null,
@@ -2227,7 +2230,7 @@ function readAdv(f){const E=n=>f.elements.namedItem(n),out={},models={},efforts=
   return out;}
 function crewSettings(id){const c=crewOf(id);if(!c)return;const d=$('#crew-settings'),f=$('#crew-settings-form');f.dataset.id=id;
   f.dataset.files=JSON.stringify(((c.options||{}).advisor||{}).files||[]);    // kept as they are (set through the API)
-  f.querySelector('[data-adv]').innerHTML=advHTML(c.options,crewRoles(c).filter(k=>k!=='ideator').map(k=>[k,roleName(k)]),'edit');d.showModal();}
+  f.querySelector('[data-adv]').innerHTML=advHTML(c.options,crewRoles(c).filter(k=>k!=='ideator').map(k=>[k,roleName(k)]),'edit');d.showModal();loadProviders();}
 
 /* ---- actions */
 function feedbackNear(btn){const card=btn.closest('.need,.card-ask');const t=card&&card.querySelector('[data-feedback]');return t?t.value.trim():'';}
@@ -2237,9 +2240,17 @@ function crewDialog(){const d=$('#crew-dialog'),f=$('#crew-form');f.reset();f.da
   CD.draft=[];CD.checked=new Set();f.querySelector('[data-role-form]').hidden=true;f.querySelector('[data-ci-row]').hidden=true;renderTeam(f);
   f.querySelector('[data-adv]').innerHTML=advHTML({fresh:true,weekly_pause:95},CREATE_ROLES.map(k=>[k,k==='security'?tt('Security auditor'):roleName(k)]),'create');f.querySelector('[data-adv-wrap]').open=false;
   d.showModal();f.elements.name.focus();
-  loadCatalog().then(()=>{fillTemplates(f);applyTemplate(f,'feature');});}
+  loadCatalog().then(()=>{fillTemplates(f);applyTemplate(f,'feature');});loadProviders();}
 /* ---- crew templates and extra roles (the New crew dialog) */
 const CD={catalog:null,draft:[],checked:new Set(),uid:0};
+async function loadProviders(){try{S.providers=await get('/api/providers');}catch(e){}fillProviders();}
+function cliNote(){const p=S.providers&&S.providers.codex,tr=LANG==='tr';if(!p)return '';const v=p.version?' ('+p.version+')':'';
+  if(!p.installed)return tr?'Codex kurulu değil. Rolleri Codex’te çalıştırmak için: brew install --cask codex, sonra codex login.':'Codex is not installed. To run roles on it: brew install --cask codex, then codex login.';
+  if(p.logged_in===false)return tr?'Codex kurulu'+v+', giriş yapılmamış: bir terminalde codex login çalıştır.':'Codex is installed'+v+' but not logged in: run codex login in a terminal.';
+  return tr?'Codex hazır'+v+'. Codex rolleri OpenAI planından harcar, Claude sınırlarından değil; izin soruları yerine Codex’in sandbox’ı geçerli.':'Codex is ready'+v+'. Codex roles spend your OpenAI plan, not your Claude limits; Codex’s sandbox stands in for permission prompts.';}
+function fillProviders(){const dl=$('#codex-model-list'),ms=(S.providers&&S.providers.codex&&S.providers.codex.models)||[];
+  if(dl)dl.innerHTML=ms.map(m=>'<option value="'+esc(m.id)+'">'+esc(m.title)+'</option>').join('');
+  document.querySelectorAll('[data-cli-note]').forEach(el=>{el.textContent=cliNote();});}
 async function loadCatalog(){try{CD.catalog=await get('/api/crew/catalog?'+new URLSearchParams({lang:LANG}));}catch(e){CD.catalog=CD.catalog||{presets:[],templates:[],saved:[]};}}
 function fillTemplates(f){const sel=f.elements.namedItem('template');const ts=(CD.catalog&&CD.catalog.templates)||[];if(!ts.length)return;
   sel.innerHTML=ts.map(t=>'<option value="'+esc(t.key)+'" class="no-i18n">'+esc(t.title)+'</option>').join('');}
@@ -2363,7 +2374,7 @@ document.addEventListener('click',e=>{
   if(t.closest('[data-clear]')){S.msgSession='';renderMessages();return;}
   const fk=t.closest('[data-feed-kind]');if(fk){toggle(S.feedKinds,fk.dataset.feedKind);renderFeed();return;}
   const tst=t.closest('.toast');if(tst&&tst.dataset.open){openSession(tst.dataset.open);return;}
-  const op=t.closest('[data-open]');if(op&&!t.closest('summary')){openSession(op.dataset.open);return;}
+  const op=t.closest('[data-open]');if(op&&!t.closest('summary')){if(!op.dataset.open.indexOf('codex-')){toast(LANG==='tr'?'Codex rolünün dökümü Codex’in kendi oturum kaydında (~/.codex/sessions); ekip panosu çıktısını gösterir.':'A Codex role keeps its transcript in Codex’s own session log (~/.codex/sessions); the board shows its output.');return;}openSession(op.dataset.open);return;}
   const ev=t.closest('.ev');if(ev&&!String(getSelection()).length){toggle(S.open,ev.dataset.k);renderFeed();}
 });
 document.addEventListener('submit',e=>{
@@ -2403,6 +2414,7 @@ document.addEventListener('change',e=>{
     else if(k==='effort'&&v)act('/api/effort',{effort:v},'Effort set to '+v);
     else if(k==='mode')act('/api/permission-mode',{mode:v},'Permissions: '+((MODES.find(x=>x[0]===v)||[])[1]||v));return;}
   if(t.id==='show-sub'){S.showSub=t.checked;renderMessages();}
+  if(t.dataset&&'cli' in t.dataset){const i=t.closest('tr').querySelector('[name^="m_"]'),cx=t.value==='codex';i.setAttribute('list',cx?'codex-model-list':'model-list');i.placeholder=tt(cx?'Codex default':'session default');i.value='';}
   if(t.name==='mode'&&t.closest('#crew-form'))setCrewMode(t.closest('form'),t.value);
   if(t.name==='template'&&t.closest('#crew-form'))applyTemplate(t.closest('form'),t.value);
   if(t.name==='ci'&&t.closest('#crew-form'))t.closest('form').querySelector('[data-ci-row]').hidden=!t.checked;

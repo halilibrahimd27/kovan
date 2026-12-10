@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 
-from . import ci, doctor, economy, server, trace
+from . import ci, doctor, economy, providers, server, trace
 from .crew_text import (TR_ROLE, OPTION_TR, _role, TR_LINES, TR_REASONS, PREFLIGHT_TR, PREFLIGHT_REASONS,
     localize_preflight, localize_reason, localize, SEVERITY_TR)  # noqa: F401
 from .policy import (FILE_TOOLS, FREE_TOOLS, WEB_TOOLS, SECRET_FILE, SAFE_COMMAND, QUIET, BENIGN_TAILS, FORBIDDEN,
@@ -108,7 +108,7 @@ BRIEF_LIMIT = 16000         # characters of the brief that reach the Developer
 LIMIT_HIT = re.compile(r"(?:hit|reached) your [\w -]{0,40}limit", re.I)
 EFFORTS = ('low', 'medium', 'high', 'xhigh', 'max')
 EARLIER_LIMIT = 40              # finished goals a crew remembers
-MODEL_RE = re.compile(r'^[A-Za-z0-9._\[\]-]{1,80}$')
+MODEL_RE = re.compile(r'^(?:[a-z][a-z0-9-]{0,20}:)?[A-Za-z0-9._\[\]-]{0,80}$')   # provider:model (providers.py)
 BRANCH_RE = re.compile(r'^(?![-/.])(?!.*\.\.)(?!.*//)(?!.*@\{)[A-Za-z0-9._/-]{1,100}(?<![./])$')
 # Claude Code permission rules every role session starts with: roles never read or write secret files, whatever
 # the permission mode (Claude Code itself enforces these; kovan's own checks come on top).
@@ -307,8 +307,15 @@ def crew_roles(crew):
     return set(ROLES) | {r['key'] for r in crew.get('team') or []}
 
 
+def owned(sid):
+    """A role's live session: a Codex role (providers.py) or a Claude Code session in the holder."""
+    if not sid:
+        return None
+    return providers.owned(sid) or (server.MANAGER.owned(sid) if server.MANAGER else None)
+
+
 def charter(crew, role):
-    scout = SCOUT_NOTE if scout_on(crew) and writes_code(crew, role) else ''
+    scout = SCOUT_NOTE if scout_on(crew) and writes_code(crew, role) and providers.provider_of(crew, role) == 'claude' else ''
     if role in CHARTERS:
         return CHARTERS[role] + ECONOMY + scout
     r = team_role(crew, role) or {}
@@ -611,7 +618,8 @@ def _hhmm(value):
 
 
 def _model(value):
-    if not MODEL_RE.match(value):
+    m = providers.PREFIX_RE.match(value)
+    if not MODEL_RE.match(value) or (m and m.group(1) not in providers.PROVIDERS) or (not m and not value):
         raise server.KovanError('invalid model name: %s' % server.clip(value, 60))
     return value
 
@@ -1551,7 +1559,8 @@ class Crews:
                 'turn': {k: (crew.get('wait') or {}).get(k) for k in ('role', 'step', 'sent_at')} if crew.get('wait') else None,
                 'earlier': [{'goal': server.clip(x.get('goal') or '', 200), 'ended_at': x.get('ended_at'),
                              'branch': (x.get('git') or {}).get('branch')} for x in crew.get('earlier') or []],
-                'usage': self.usage_view(crew), 'estimate': self.estimate(crew), 'budget': budget_view(crew)}
+                'usage': self.usage_view(crew), 'estimate': self.estimate(crew), 'budget': budget_view(crew),
+                'agents': providers.views(crew.get('roles') or {})}
 
     def usage_view(self, crew):
         """What the crew has used so far: per role, planning, and the account's usage windows now."""
@@ -1711,7 +1720,7 @@ class Crews:
                 # A pause stops the turn that is running too (it may use a large part of a usage window); on resume the
                 # same session continues where it stopped.
                 wait = crew.get('wait')
-                s = server.MANAGER.owned((crew.get('roles') or {}).get(wait['role'])) if wait and server.MANAGER else None
+                s = owned((crew.get('roles') or {}).get(wait['role'])) if wait else None
                 if s and s.status == 'working':
                     self.interrupt_active(crew)
                     crew['wait'] = dict(wait, resume=True)
@@ -1741,7 +1750,7 @@ class Crews:
                     self.interrupt_active(crew)
                 if release:
                     for sid in (crew.get('roles') or {}).values():
-                        s = server.MANAGER.owned(sid)
+                        s = owned(sid)
                         if s:
                             try:
                                 s.release()
@@ -1844,7 +1853,7 @@ class Crews:
                 note['milestone'] = milestone
             wait = crew.get('wait') or {}
             target = role or wait.get('role')
-            s = server.MANAGER.owned((crew.get('roles') or {}).get(target)) if target else None
+            s = owned((crew.get('roles') or {}).get(target)) if target else None
             now_on = not milestone or (0 <= crew.get('current', 0) < len(plan) and plan[crew['current']]['id'] == milestone)
             if s and now_on and (not role or role == wait.get('role')) and s.status == 'working':
                 # The session is mid-turn: Claude Code absorbs a queued message into the running turn.
@@ -1882,7 +1891,7 @@ class Crews:
 
     def interrupt_active(self, crew):
         wait = crew.get('wait') or {}
-        s = server.MANAGER.owned((crew.get('roles') or {}).get(wait.get('role'))) if wait else None
+        s = owned((crew.get('roles') or {}).get(wait.get('role'))) if wait else None
         if s and s.status == 'working':
             try:
                 s.interrupt()
@@ -1901,12 +1910,27 @@ class Crews:
 
     def role_session(self, crew, role):
         sid = (crew.get('roles') or {}).get(role)
-        s = server.MANAGER.owned(sid) if sid else None
-        if s:
-            return s
-        mode = 'bypassPermissions' if crew['options']['policy'] == 'trusted' else 'acceptEdits'
         o = crew['options']
-        launch = {'model': (o.get('models') or {}).get(role) or None, 'effort': (o.get('efforts') or {}).get(role) or None,
+        provider, model = providers.split_model((o.get('models') or {}).get(role))
+        s = owned(sid)
+        if s and getattr(s, 'provider', 'claude') == provider:
+            return s
+        if sid and providers.sid_provider(sid) != provider:
+            # the role moved to another CLI in the settings: its old session goes, the new one starts empty
+            if s and s.status != 'working':
+                try:
+                    s.release()
+                except server.KovanError:
+                    pass
+            elif s:
+                return s            # it finishes this turn on the old CLI first
+            crew.setdefault('past', []).append({'role': role, 'sid': crew['roles'].pop(role), 'milestone': None})
+            crew.setdefault('primed', {}).pop(role, None)
+            sid = None
+        mode = 'bypassPermissions' if crew['options']['policy'] == 'trusted' else 'acceptEdits'
+        if provider == 'codex':
+            return self.codex_session(crew, role, sid, model)
+        launch = {'model': model or None, 'effort': (o.get('efforts') or {}).get(role) or None,
                   'extra_args': role_launch_args(crew, role)}
         if sid:
             s = server.MANAGER.start(sid=sid, permission_mode=mode, **launch)
@@ -1917,6 +1941,25 @@ class Crews:
             crew.setdefault('roles', {})[role] = s.sid
             crew.setdefault('primed', {})[role] = False
             self.say(crew, 'kovan', '%s joined (a new Claude Code session).' % role_title(crew, role), save=False)
+        return s
+
+    def codex_session(self, crew, role, sid, model):
+        """A role on the Codex CLI (providers.py). Its sandbox stands in for kovan's permission prompts: roles that do
+        not write code read only, writers write in the workspace; the Trusted policy widens each by one step."""
+        writes = writes_code(crew, role) or role == 'tester'
+        trusted = crew['options']['policy'] == 'trusted'
+        sandbox = ('danger-full-access' if trusted else 'workspace-write') if writes else \
+            ('workspace-write' if trusted else 'read-only')
+        s = providers.start_codex(sid=sid,
+                                  name='%s · %s' % (crew['name'], role_title(crew, role)), directory=crew['dir'],
+                                  model=model, effort=(crew['options'].get('efforts') or {}).get(role) or None, sandbox=sandbox)
+        if sid and s.sid == sid and s.thread:
+            self.say(crew, 'kovan', '%s session resumed.' % role_title(crew, role), save=False)
+        else:
+            crew.setdefault('roles', {})[role] = s.sid
+            crew.setdefault('primed', {})[role] = False
+            self.say(crew, 'kovan', '%s joined (a new Codex session%s).' % (role_title(crew, role), ', ' + model if model else ''),
+                     save=False)
         return s
 
     def ask(self, crew, role, step, task, to=None):
@@ -2019,7 +2062,7 @@ class Crews:
         """Working hours and usage limits are checked while a role works too (one turn can run long and use a large part
         of the 5-hour window): at the end of the working hours or at the limit the turn is interrupted and the crew
         pauses; at the next start, or after the reset, the same session continues where it stopped."""
-        s = server.MANAGER.owned((crew.get('roles') or {}).get(wait['role'])) if server.MANAGER else None
+        s = owned((crew.get('roles') or {}).get(wait['role']))
         if not s or s.status != 'working':
             return False
         if in_hours(crew['options'].get('hours')):
@@ -2364,7 +2407,7 @@ class Crews:
             self.save(crew)
 
     def check_reply(self, crew, wait):
-        s = server.MANAGER.owned((crew.get('roles') or {}).get(wait['role']))
+        s = owned((crew.get('roles') or {}).get(wait['role']))
         if wait.get('resume'):
             # Back from a usage-limit pause: the same session continues its task (the process may have gone meanwhile).
             s = s or self.role_session(crew, wait['role'])
@@ -3275,7 +3318,7 @@ class Crews:
             sid = roles.pop(role)
             crew.setdefault('primed', {}).pop(role, None)
             crew.setdefault('past', []).append({'role': role, 'sid': sid, 'milestone': m['id']})
-            s = server.MANAGER.owned(sid) if server.MANAGER else None
+            s = owned(sid)
             if s:
                 try:
                     s.release()

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.23.0 — 2026-12-10
+
+**Roles on Codex**
+- A role's model setting now names its CLI too: Claude Code (`opus`, `claude:opus`) or OpenAI's Codex
+  (`codex:gpt-6.2-astra`, `codex:` for Codex's default). The crew settings have a CLI column next to Model and
+  Effort; the Codex model list comes from Codex's own catalog (`codex debug models`).
+- A Codex role runs `codex exec --json` per turn and resumes its thread on the next one (also after a kovan
+  restart). It gets the same charter, tasks, hand-off and JSON contract; its tokens, requests and resent context are
+  counted like a Claude Code role's. kovan's effort maps to Codex's reasoning effort (a model without *max* gets the
+  nearest level below).
+- Codex's sandbox stands in for permission prompts: read-only for roles that do not write code, `workspace-write`
+  for writers and the Tester, one step wider with the Trusted policy. kovan's deny rules and hooks do not reach
+  Codex; see the README for the caveats.
+- A role moved to the other CLI starts a new session after its current turn. A logged-out or missing Codex stops
+  the crew with the fix (`codex login`); the settings page and `kovan --doctor` show Codex's state.
+- New `GET /api/providers`: the CLIs, their versions, the Codex login state and model catalog.
+- Crews whose roles all stay on Claude Code send byte for byte the same prompts as before.
+
 ## 0.22.0 — 2026-12-10
 
 **Lean tools**

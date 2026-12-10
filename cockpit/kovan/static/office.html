@@ -1259,7 +1259,7 @@ function fillCard() {
   else if (p.team) {
     const v = p.team.view, u = ((v.usage && v.usage.roles) || {})[p.role] || {};
     dot = hex(ROLE_SHIRT[p.role] || 0x6d7f99); role = roleTitle(p.team, p.role); about = p.info.about;
-    rows = row('team', v.name) + row('model', ((v.options && v.options.models) || {})[p.role] || '—') + row('status', p.status) +
+    rows = row('team', v.name) + row('model', String(((v.options && v.options.models) || {})[p.role] || '—').replace(/^codex:(.+)$/, 'Codex · $1').replace(/^codex:$/, 'Codex')) + row('status', p.status) +
       row('task', v.current && v.current.title) + row('used', u.turns ? fmt((u.in || 0) + (u.out || 0) + (u.cache_write || 0)) + ' token · ' + u.turns + ' ' + t('turns') : '—');
   } else {
     dot = hex(ROLE_SHIRT[p.id] || 0x8d8798); role = p.info.role; about = p.info.about; rows = row('status', p.status);

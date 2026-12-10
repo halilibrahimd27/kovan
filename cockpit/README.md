@@ -179,7 +179,8 @@ A crew can work on an existing project for days. These settings are under **Adva
 and most can be changed later under **Settings → Edit** on the crew page:
 
 - **Models and effort per role.** For example a large model with high effort for the Planner and the Security
-  auditor, and a faster one for the Tester. A change applies to the next session the role starts.
+  auditor, and a faster one for the Tester. A change applies to the next session the role starts. Each role can
+  also run on **Codex** instead of Claude Code (see [Roles on Codex](#roles-on-codex)).
 - **Fresh sessions** (on by default). The Developer, Tester, Reviewer and extra roles start every milestone in a
   new session, so the context stays small instead of growing with every milestone. The task carries what is
   already done (titles, commits, summaries), and the code and git history carry the rest. The Planner keeps its
@@ -416,6 +417,33 @@ note, and the Planner hears what the Developer did not verify. In the boardroom 
 (*Evidence: 2/3 criteria · Ran: `make ci` → exit 0*); on the crew page each acceptance criterion shows its evidence.
 Compare the Tester's and the Reviewer's `trips` in the trace before and after to see what it saves.
 
+### Roles on Codex
+
+Every role runs on a coding-agent CLI, and the CLI is part of its model setting: in the crew's settings each role
+has a **CLI** (Claude Code or Codex) next to its **Model** and **Effort**. A Developer on Claude Code with `opus` and a
+Security auditor on Codex with `gpt-6.2-astra` work in the same crew; in the API the setting reads `opus` (or
+`claude:opus`) and `codex:gpt-6.2-astra` (`codex:` alone takes Codex's default model). The Codex model list comes
+from Codex's own catalog (`codex debug models`), so it shows what your Codex offers.
+
+A Codex role runs `codex exec --json` for every turn; the first turn starts a thread and the next ones resume it, so
+the role keeps its context like a Claude Code session does, also across a kovan restart. It gets the same charter,
+tasks and hand-off and answers in the same JSON; kovan counts its tokens and requests the same way. What differs:
+
+- **Sandbox instead of permission prompts.** Roles that do not write code run read-only; the Developer, build roles
+  and the Tester run with `workspace-write`. The *Trusted* policy widens each by one step (`workspace-write`,
+  `danger-full-access`). kovan's allow and deny rules, its read guard and the batching reminder are Claude Code
+  hooks and do not apply.
+- **Secret files.** kovan's deny rules for `.env` and key files do not reach Codex: a Codex role can read them in
+  the workspace. Keep real secrets out of a workspace a Codex role works in.
+- **No scout subagent** for a Codex Developer; the brief before the milestone still comes from the scout session.
+- **Usage** counts toward your OpenAI plan, not your Claude limits, so the weekly pause and the budget do not see it.
+- **Transcripts** stay in Codex's own session log (`~/.codex/sessions`); the boardroom shows what the role said.
+
+Install Codex (`brew install --cask codex`) and run `codex login` once in a terminal; the settings page and
+`kovan --doctor` say whether it is installed and logged in, and a crew whose role is on a logged-out Codex stops with
+*Codex is not logged in: run `codex login`*. Moving a role to the other CLI in the settings ends its session after
+the turn it is in; the next one starts on the new CLI with an empty context.
+
 ### One goal after another
 
 With *the advisor approves* and **Next goal by the advisor** on, a crew does not stop when its goal is done: the
@@ -608,6 +636,8 @@ model and how to report a vulnerability.
   opened elsewhere while kovan drives it.
 - **Rewind** restores local files only; it cannot undo changes a session made on other machines.
 - Sessions kovan drives use your normal Claude Code settings, hooks, MCP servers and account.
+- **Codex roles** rely on `codex exec --json`, which is documented but young; kovan was developed against Codex CLI
+  0.175. See [Roles on Codex](#roles-on-codex) for what a Codex role does not get.
 
 ## Development
 

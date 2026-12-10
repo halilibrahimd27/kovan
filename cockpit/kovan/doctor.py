@@ -257,6 +257,16 @@ def check_environment(r, state_dir, port, launched, added, dropped):
     else:
         r.line('FAIL', 'claude: not found (on the PATH, in ~/.local/bin or in VS Code’s extension) — install Claude '
                'Code or pass --claude-bin')
+    from . import providers
+    codex = providers.status(fresh=True).get('codex') or {}
+    if not codex.get('installed'):
+        r.line('note', 'codex: not installed (optional: crew roles can run on the Codex CLI — brew install --cask codex)')
+    elif codex.get('logged_in') is False:
+        r.line('warn', 'codex: %s%s, not logged in — run `codex login` before a role runs on Codex'
+               % (providers.find_codex(), ' (%s)' % codex['version'] if codex.get('version') else ''))
+    else:
+        r.line('ok', 'codex: %s%s, logged in, %d models' % (providers.find_codex(), ' (%s)' % codex['version'] if
+                                                           codex.get('version') else '', len(codex.get('models') or [])))
     try:
         st = os.lstat(state_dir)
     except FileNotFoundError:
@@ -330,6 +340,13 @@ def check_crew(r, c, search, logged):
         return
     options = c.get('options') if isinstance(c.get('options'), dict) else {}
     g = c.get('git') if isinstance(c.get('git'), dict) else {}
+    from . import providers
+    on_codex = sorted(k for k, v in (options.get('models') or {}).items() if providers.split_model(v)[0] == 'codex')
+    if on_codex:
+        codex = providers.status().get('codex') or {}
+        level, word = ('ok', 'ready') if codex.get('installed') and codex.get('logged_in') is not False else \
+            ('FAIL', 'not installed') if not codex.get('installed') else ('FAIL', 'not logged in (codex login)')
+        r.line(level, 'roles on Codex: %s — Codex %s' % (', '.join(on_codex), word))
     if not directory or not os.path.isdir(directory):
         r.line('FAIL', 'workspace %s does not exist' % (directory or '(none)'))
     else:

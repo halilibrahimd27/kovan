@@ -1871,6 +1871,9 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == '/api/crew/catalog':
                 from .crew import catalog
                 data = dict(catalog(arg('lang')), saved=SETTINGS.roles() if SETTINGS else [])
+            elif u.path == '/api/providers':
+                from .providers import status as provider_status
+                data = provider_status(arg('fresh') == '1')
             elif u.path == '/api/dirs':
                 data = {'dirs': STORE.dir_suggestions()}
             elif u.path == '/api/notes':
