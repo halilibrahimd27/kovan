@@ -12,7 +12,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from kovan import replay, server  # noqa: E402
+from kovan import crew, replay, server  # noqa: E402
 
 PY = sys.executable
 
@@ -124,6 +124,21 @@ class ReplayTests(unittest.TestCase):
         with open(os.path.join(self.tmp, 'dry', 'leak.prompt.txt')) as f:
             self.assertIn('Güvenlik denetçisi', f.read())
         self.assertGreater(rows[0]['prompt_chars'], rows[0]['diff_chars'] > 0)
+        with open(os.path.join(self.tmp, 'dry', 'leak.prompt.txt'), encoding='utf-8') as f:
+            self.assertEqual(rows[0]['prompt_sha'], crew.prompt_sha(f.read()))
+        self.assertEqual(rows[0]['prompts'], crew.PROMPT_VERSION)
+
+    def test_the_prompt_version_follows_every_prompt_text(self):
+        from kovan import prompts
+        before = prompts._digest()
+        self.assertRegex(before, r'^[0-9a-f]{12}$')
+        old = prompts.CHARTERS['reviewer']
+        prompts.CHARTERS['reviewer'] = old + ' '
+        try:
+            self.assertNotEqual(prompts._digest(), before)
+        finally:
+            prompts.CHARTERS['reviewer'] = old
+        self.assertEqual(prompts._digest(), before)
 
     def test_a_case_that_cannot_be_prepared_is_recorded_as_an_error(self):
         bad = os.path.join(self.tmp, 'bad.jsonl')

@@ -1225,6 +1225,8 @@ class ScanAndReportTests(CrewTestCase):
         review = turns[-1]
         self.assertEqual((review['step'], review['reply']['verdict']), ('review', 'approve'))
         self.assertEqual(review['milestone'], c['plan']['milestones'][0]['id'])
+        self.assertTrue(all(t['prompts'] == crew.PROMPT_VERSION and len(t['prompt_sha']) == 16 for t in turns))
+        self.assertEqual(len({t['prompt_sha'] for t in turns}), 3)          # three different task texts
         self.assertIn('Keep it small.', [e.get('feedback') for e in events if e['kind'] == 'action'])
         done = [e for e in events if e['kind'] == 'milestone'][0]
         self.assertEqual(done['status'], 'done')
