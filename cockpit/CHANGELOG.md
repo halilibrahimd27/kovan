@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.31.0 — 2026-12-11
+
+**kovan picks the skills**
+- **No skill shopping:** a crew's roles get the skills their work needs without you choosing them. kovan reads the
+  goal, the milestone at hand and the project's files — manifests and their dependencies (`package.json`,
+  `requirements.txt`, `pom.xml`, `go.mod`…), framework files (`manage.py`, `angular.json`, `Chart.yaml`, `*.tf`,
+  `.github/workflows/`) and how much of the code each language is — and gives each role up to six skills from a short
+  list (`kovan/skill_picks.json`): a few every crew's role uses (test-driven development, systematic debugging and
+  verifying before claiming done for the Developer; a five-axis review and a bug hunt for the Reviewer; property-based
+  testing for the Tester; footgun analysis for the security role…) and the ones a technology brings (Django, FastAPI,
+  Flask, Spring Boot, NestJS, Laravel, Rails, Go, Rust, C#, Kotlin, Swift, modern C++, React, Vue, Angular, Next.js,
+  PostgreSQL, Redis, Supabase, Cloudflare Workers, GitHub Actions hardening, Kubernetes, Helm, Terraform, pytest, Jest
+  and Vitest, Playwright, Cypress). The goal's own words count too, in English and Turkish ("Spring Boot ile …
+  veritabanına yazar").
+- **Read before listed:** every one of the 58 market skills on the list was read in full at the catalogue's pinned
+  commit. Left out: skills built around asking a person, driving git branches and pull requests, starting waves of
+  subagents, an MCP server, a vendor account or a browser; one that adds a vendor's tracking label to product code;
+  outdated ones. Where two cover the same technology, the better one is listed.
+- **When needed:** kovan picks when a crew is created and again when a milestone starts, so a project that starts
+  empty gets its stack's skills once the first milestones bring it, and a polyglot repository's skills follow its main
+  language unless the goal or the milestone names another. A role a crew lacks hands its skills to another: with no
+  Frontend or Backend the Developer takes theirs, with no security role the Reviewer looks at security.
+- **Installed by itself:** picked skills install from their source at the pinned commit (one shallow fetch per
+  repository) into kovan's own folder (`~/.local/state/kovan/skills`; your library stays yours and wins on a name
+  clash), and only when their scan is clean or informational. All 58 install in about half a minute; a role that
+  starts before an install finished lists the skill from its next session.
+- **Written for a person at hand:** a role that got skills from kovan is told to skip the steps that assume one —
+  asking someone, committing, branching, pushing, opening a pull request, starting other agents, installing tools,
+  touching a live environment, editing the agents' instruction files. A picked skill's description is cut to a
+  sentence, so six of them cost a few hundred tokens per request.
+- **Where you see it:** the general manager's proposal in the office lists the skills each role would get (with the
+  folder named, from the project's own files); the crew page shows each role's skills, the ones kovan picked marked,
+  and the stack it saw; the skill market marks them *picked by kovan*. Names you write for a role come first. The
+  option `auto_skills` (on for new crews; crews created before keep exactly the skills they had) turns it off.
+- **Catalogue:** Cloudflare's security audit pointed at a trimmed benchmark copy; it now installs the real skill
+  (`bench/` folders are skipped).
+
 ## 0.30.0 — 2026-12-11
 
 **The skill market**

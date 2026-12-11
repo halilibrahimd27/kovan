@@ -168,6 +168,7 @@ const TX = {
   gNote: ['Ayrıntılı ayarlar (model, mesai, CI) Kontrol odasında.', 'Detailed options (models, hours, CI) are in the Control room.'],
   sugLead: ['%s önerir', '%s proposes'], sugWhy: ['hedefte “%s” geçiyor', 'the goal says “%s”'], sugPlan: ['Tipik plan', 'A typical plan'],
   sugNoCost: ['Bütçe tahmini için henüz biten kilometre taşı yok.', 'No finished milestones yet to price the work.'],
+  sugSkills: ['Beceriler (Kovan seçip kurar)', 'Skills (Kovan picks and installs them)'],
   budget: ['Tahmini bütçe', 'Estimated cost'], archive: ['Arşiv', 'Archive'], skills: ['Beceriler', 'Skills'], arcTitle: ['Arşiv: şirketin hafızası', 'Archive: what the company knows'],
   arcEmpty: ['Henüz ekip yok; ilk işi verdiğinde arşiv dolmaya başlar.', 'No crews yet; the archive fills from the first job.'],
   arcSearch: ['Ara…', 'Search…'], arcGoals: ['Hedefler', 'Goals'], arcMs: ['Kilometre taşları', 'Milestones'], arcDec: ['Kararlar', 'Decisions'],
@@ -1375,15 +1376,17 @@ async function giveDlg() {
   let touched = false, sugT = 0, sugN = 0;
   $('#gTpl').onchange = () => { touched = true; };
   $('#gGoal').oninput = () => { clearTimeout(sugT); sugT = setTimeout(propose, 450); };
+  $('#gDir').onchange = () => { clearTimeout(sugT); sugT = setTimeout(propose, 200); };     // the folder shows the stack
   async function propose() {
     const goal = $('#gGoal').value.trim(), box = $('#gSug'), n = ++sugN;
     if (goal.length < 8) { box.textContent = ''; return; }
     try {
-      const s = await fetch('/api/crew/suggest?lang=' + LANG + '&goal=' + encodeURIComponent(goal.slice(0, 2000))).then(r => r.json());
+      const s = await fetch('/api/crew/suggest?lang=' + LANG + '&goal=' + encodeURIComponent(goal.slice(0, 2000)) + '&dir=' + encodeURIComponent($('#gDir').value.trim().slice(0, 400))).then(r => r.json());
       if (n !== sugN || !s.template) return;
       if (!touched && [...$('#gTpl').options].some(o => o.value === s.template)) $('#gTpl').value = s.template;
       box.innerHTML = '<b>' + esc(t('sugLead').replace('%s', STAFF.gm.nameEl.textContent)) + ':</b> ' + esc(s.title) + (s.word ? ' <span class="mut">(' + esc(t('sugWhy').replace('%s', s.word)) + ')</span>' : '') +
-        '<br>' + esc(s.team.join(', ')) + '<br>' + esc(s.estimate ? t('sugPlan') + ': ' + costText(s.estimate) : t('sugNoCost'));
+        '<br>' + esc(s.team.join(', ')) + '<br>' + esc(s.estimate ? t('sugPlan') + ': ' + costText(s.estimate) : t('sugNoCost')) +
+        ((s.skills || []).length ? '<br><span class="mut">' + esc(t('sugSkills')) + ': ' + s.skills.map(x => esc(x.title) + ' — ' + esc(x.skills.join(', '))).join(' · ') + '</span>' : '');
     } catch { /* the proposal is a convenience: the dialog works without it */ }
   }
   try {

@@ -1,0 +1,1222 @@
+{
+ "version": 1,
+ "read": "2026-12-11",
+ "about": "Skills kovan gives crew roles by itself (skillpick.py). Every entry was read in full at the catalogue's pinned commit: left out are skills that ask a person, drive git, start other agents, need an MCP server, a vendor account or a browser, add vendor tracking to product code, or are outdated. Order is priority: own core first, then this order.",
+ "languages": {
+  "python": [
+   "py"
+  ],
+  "java": [
+   "java"
+  ],
+  "kotlin": [
+   "kt",
+   "kts"
+  ],
+  "js": [
+   "js",
+   "jsx",
+   "mjs",
+   "cjs",
+   "ts",
+   "tsx",
+   "vue",
+   "svelte"
+  ],
+  "php": [
+   "php"
+  ],
+  "ruby": [
+   "rb"
+  ],
+  "csharp": [
+   "cs"
+  ],
+  "go": [
+   "go"
+  ],
+  "rust": [
+   "rs"
+  ],
+  "swift": [
+   "swift"
+  ],
+  "dart": [
+   "dart"
+  ],
+  "cpp": [
+   "c",
+   "cc",
+   "cpp",
+   "h",
+   "hpp"
+  ]
+ },
+ "signals": {
+  "python": {
+   "files": [
+    "*.py",
+    "pyproject.toml",
+    "requirements.txt",
+    "setup.py",
+    "Pipfile"
+   ],
+   "words": [
+    "python",
+    "pytest",
+    "django",
+    "flask",
+    "fastapi"
+   ],
+   "lang": "python"
+  },
+  "django": {
+   "files": [
+    "manage.py"
+   ],
+   "deps": [
+    "django"
+   ],
+   "words": [
+    "django"
+   ],
+   "lang": "python"
+  },
+  "flask": {
+   "deps": [
+    "flask"
+   ],
+   "words": [
+    "flask"
+   ],
+   "lang": "python"
+  },
+  "fastapi": {
+   "deps": [
+    "fastapi"
+   ],
+   "words": [
+    "fastapi"
+   ],
+   "lang": "python"
+  },
+  "node": {
+   "files": [
+    "package.json"
+   ],
+   "words": [
+    "node\\.js",
+    "nodejs",
+    "express",
+    "npm"
+   ],
+   "lang": "js"
+  },
+  "typescript": {
+   "files": [
+    "tsconfig.json",
+    "*.ts",
+    "*.tsx"
+   ],
+   "deps": [
+    "typescript"
+   ],
+   "words": [
+    "typescript"
+   ],
+   "lang": "js"
+  },
+  "react": {
+   "deps": [
+    "react"
+   ],
+   "words": [
+    "react",
+    "react\\.js",
+    "reactjs"
+   ],
+   "lang": "js"
+  },
+  "nextjs": {
+   "files": [
+    "next.config.js",
+    "next.config.mjs",
+    "next.config.ts"
+   ],
+   "deps": [
+    "next"
+   ],
+   "words": [
+    "next\\.js",
+    "nextjs"
+   ],
+   "lang": "js"
+  },
+  "vue": {
+   "deps": [
+    "vue",
+    "nuxt"
+   ],
+   "files": [
+    "*.vue"
+   ],
+   "words": [
+    "vue",
+    "vue\\.js",
+    "nuxt"
+   ],
+   "lang": "js"
+  },
+  "angular": {
+   "files": [
+    "angular.json"
+   ],
+   "deps": [
+    "@angular/core"
+   ],
+   "words": [
+    "angular"
+   ],
+   "lang": "js"
+  },
+  "tailwind": {
+   "files": [
+    "tailwind.config.js",
+    "tailwind.config.ts",
+    "tailwind.config.cjs"
+   ],
+   "deps": [
+    "tailwindcss"
+   ],
+   "words": [
+    "tailwind",
+    "tailwindcss"
+   ],
+   "lang": "js"
+  },
+  "react-native": {
+   "deps": [
+    "react-native",
+    "expo"
+   ],
+   "words": [
+    "react native",
+    "react-native"
+   ],
+   "lang": "js"
+  },
+  "expo": {
+   "files": [
+    "app.json",
+    "eas.json"
+   ],
+   "deps": [
+    "expo"
+   ],
+   "words": [
+    "expo"
+   ],
+   "lang": "js"
+  },
+  "nestjs": {
+   "deps": [
+    "@nestjs/core"
+   ],
+   "words": [
+    "nestjs",
+    "nest\\.js"
+   ],
+   "lang": "js"
+  },
+  "express": {
+   "deps": [
+    "express",
+    "fastify",
+    "koa",
+    "hono"
+   ],
+   "words": [
+    "express\\.js",
+    "expressjs",
+    "fastify"
+   ],
+   "lang": "js"
+  },
+  "java": {
+   "files": [
+    "pom.xml",
+    "build.gradle",
+    "*.java"
+   ],
+   "words": [
+    "java",
+    "maven",
+    "gradle",
+    "jakarta"
+   ],
+   "lang": "java"
+  },
+  "spring": {
+   "deps": [
+    "spring-boot*",
+    "org.springframework.boot"
+   ],
+   "words": [
+    "spring boot",
+    "spring-boot",
+    "springboot",
+    "spring"
+   ],
+   "lang": "java"
+  },
+  "kotlin": {
+   "files": [
+    "*.kt",
+    "build.gradle.kts"
+   ],
+   "words": [
+    "kotlin"
+   ],
+   "lang": "kotlin"
+  },
+  "go": {
+   "files": [
+    "go.mod"
+   ],
+   "words": [
+    "golang",
+    "go\\.mod"
+   ],
+   "lang": "go"
+  },
+  "rust": {
+   "files": [
+    "Cargo.toml"
+   ],
+   "words": [
+    "rust"
+   ],
+   "lang": "rust"
+  },
+  "cpp": {
+   "files": [
+    "CMakeLists.txt",
+    "*.cpp",
+    "*.cc",
+    "*.hpp"
+   ],
+   "words": [
+    "c\\+\\+",
+    "cpp",
+    "cmake"
+   ],
+   "lang": "cpp"
+  },
+  "c": {
+   "files": [
+    "*.c"
+   ],
+   "words": [
+    "embedded c",
+    "c dilinde"
+   ],
+   "lang": "cpp"
+  },
+  "csharp": {
+   "files": [
+    "*.csproj",
+    "*.sln"
+   ],
+   "words": [
+    "c#",
+    "\\.net",
+    "asp\\.net",
+    "dotnet",
+    "blazor"
+   ],
+   "lang": "csharp"
+  },
+  "php": {
+   "files": [
+    "composer.json",
+    "*.php"
+   ],
+   "words": [
+    "php"
+   ],
+   "lang": "php"
+  },
+  "laravel": {
+   "deps": [
+    "laravel/framework"
+   ],
+   "files": [
+    "artisan"
+   ],
+   "words": [
+    "laravel"
+   ],
+   "lang": "php"
+  },
+  "rails": {
+   "deps": [
+    "rails"
+   ],
+   "words": [
+    "rails",
+    "ruby on rails"
+   ],
+   "lang": "ruby"
+  },
+  "swift": {
+   "files": [
+    "Package.swift",
+    "*.swift"
+   ],
+   "words": [
+    "swift",
+    "swiftui"
+   ],
+   "lang": "swift"
+  },
+  "flutter": {
+   "files": [
+    "pubspec.yaml"
+   ],
+   "words": [
+    "flutter",
+    "dart"
+   ],
+   "lang": "dart"
+  },
+  "sql": {
+   "files": [
+    "*.sql",
+    "schema.prisma",
+    "alembic.ini"
+   ],
+   "deps": [
+    "sqlalchemy",
+    "prisma",
+    "@prisma/client",
+    "typeorm",
+    "sequelize",
+    "knex",
+    "drizzle-orm",
+    "psycopg",
+    "psycopg2",
+    "psycopg2-binary",
+    "pg",
+    "mysql2",
+    "mysqlclient",
+    "flyway-core",
+    "liquibase-core",
+    "hibernate-core",
+    "spring-boot-starter-data-jpa"
+   ],
+   "words": [
+    "sql",
+    "database",
+    "veritaban*",
+    "veri taban*",
+    "mysql",
+    "mariadb",
+    "sqlite",
+    "orm"
+   ]
+  },
+  "postgres": {
+   "deps": [
+    "psycopg",
+    "psycopg2",
+    "psycopg2-binary",
+    "asyncpg",
+    "pg",
+    "postgres",
+    "postgresql",
+    "org.postgresql"
+   ],
+   "words": [
+    "postgres",
+    "postgresql",
+    "psql"
+   ]
+  },
+  "mongodb": {
+   "deps": [
+    "pymongo",
+    "mongoose",
+    "mongodb",
+    "motor",
+    "mongo"
+   ],
+   "words": [
+    "mongodb",
+    "mongo"
+   ]
+  },
+  "redis": {
+   "deps": [
+    "redis",
+    "ioredis",
+    "redis-py"
+   ],
+   "words": [
+    "redis"
+   ]
+  },
+  "supabase": {
+   "files": [
+    "supabase/"
+   ],
+   "deps": [
+    "@supabase/supabase-js",
+    "supabase"
+   ],
+   "words": [
+    "supabase"
+   ]
+  },
+  "stripe": {
+   "deps": [
+    "stripe",
+    "@stripe/stripe-js"
+   ],
+   "words": [
+    "stripe"
+   ]
+  },
+  "cloudflare": {
+   "files": [
+    "wrangler.toml",
+    "wrangler.json",
+    "wrangler.jsonc"
+   ],
+   "deps": [
+    "wrangler"
+   ],
+   "words": [
+    "cloudflare workers",
+    "cloudflare"
+   ]
+  },
+  "docker": {
+   "files": [
+    "Dockerfile",
+    "docker-compose.yml",
+    "docker-compose.yaml",
+    "compose.yml",
+    "compose.yaml",
+    ".dockerignore"
+   ],
+   "words": [
+    "docker",
+    "dockerfile",
+    "docker compose",
+    "container*",
+    "konteyner*"
+   ]
+  },
+  "kubernetes": {
+   "files": [
+    "Chart.yaml",
+    "kustomization.yaml",
+    "k8s/",
+    "kubernetes/",
+    "helm/"
+   ],
+   "words": [
+    "kubernetes",
+    "k8s",
+    "helm",
+    "kubectl"
+   ]
+  },
+  "helm": {
+   "files": [
+    "Chart.yaml"
+   ],
+   "words": [
+    "helm"
+   ]
+  },
+  "terraform": {
+   "files": [
+    "*.tf"
+   ],
+   "words": [
+    "terraform"
+   ]
+  },
+  "github-actions": {
+   "files": [
+    ".github/workflows/"
+   ],
+   "words": [
+    "github actions",
+    "github action"
+   ]
+  },
+  "gitlab-ci": {
+   "files": [
+    ".gitlab-ci.yml"
+   ],
+   "words": [
+    "gitlab ci",
+    "gitlab-ci",
+    "gitlab pipeline"
+   ]
+  },
+  "web": {
+   "files": [
+    "index.html"
+   ],
+   "words": [
+    "web app",
+    "web application",
+    "web uygulama*",
+    "website",
+    "web site*",
+    "frontend",
+    "front-end",
+    "ön yüz*",
+    "önyüz*",
+    "arayüz*",
+    "dashboard",
+    "landing page",
+    "spa",
+    "single-page"
+   ],
+   "implied_by": [
+    "react",
+    "nextjs",
+    "vue",
+    "angular",
+    "tailwind"
+   ]
+  },
+  "api": {
+   "words": [
+    "api",
+    "rest api",
+    "restful",
+    "endpoint",
+    "graphql",
+    "openapi",
+    "swagger",
+    "backend",
+    "back-end",
+    "arka yüz*",
+    "mikroservis*",
+    "microservice*"
+   ],
+   "implied_by": [
+    "django",
+    "flask",
+    "fastapi",
+    "express",
+    "nestjs",
+    "spring",
+    "laravel",
+    "rails"
+   ]
+  },
+  "auth": {
+   "words": [
+    "auth",
+    "authentication",
+    "authorization",
+    "login",
+    "log in",
+    "sign in",
+    "sign-in",
+    "oauth",
+    "oidc",
+    "jwt",
+    "sso",
+    "saml",
+    "kimlik doğrula*",
+    "giriş yap*",
+    "kullanıcı giriş*",
+    "oturum aç*",
+    "yetkilendir*",
+    "parola*",
+    "password*",
+    "şifre*",
+    "2fa",
+    "mfa"
+   ]
+  },
+  "cypress": {
+   "deps": [
+    "cypress"
+   ],
+   "words": [
+    "cypress"
+   ],
+   "lang": "js"
+  },
+  "playwright": {
+   "deps": [
+    "@playwright/test",
+    "playwright",
+    "pytest-playwright"
+   ],
+   "words": [
+    "playwright"
+   ]
+  }
+ },
+ "skills": [
+  {
+   "id": "kovan/test-design",
+   "roles": [
+    "tester"
+   ]
+  },
+  {
+   "id": "trailofbits/skills/property-based-testing",
+   "roles": [
+    "tester"
+   ]
+  },
+  {
+   "id": "obra/superpowers/test-driven-development",
+   "roles": [
+    "developer"
+   ]
+  },
+  {
+   "id": "obra/superpowers/systematic-debugging",
+   "roles": [
+    "developer"
+   ]
+  },
+  {
+   "id": "obra/superpowers/verification-before-completion",
+   "roles": [
+    "developer"
+   ]
+  },
+  {
+   "id": "addyosmani/agent-skills/code-review-and-quality",
+   "roles": [
+    "reviewer"
+   ]
+  },
+  {
+   "id": "getsentry/skills/find-bugs",
+   "roles": [
+    "reviewer"
+   ]
+  },
+  {
+   "id": "kovan/security-review",
+   "roles": [
+    "security"
+   ]
+  },
+  {
+   "id": "trailofbits/skills/sharp-edges",
+   "roles": [
+    "security"
+   ]
+  },
+  {
+   "id": "kovan/docs-writing",
+   "roles": [
+    "docs"
+   ]
+  },
+  {
+   "id": "addyosmani/agent-skills/documentation-and-adrs",
+   "roles": [
+    "docs"
+   ]
+  },
+  {
+   "id": "addyosmani/agent-skills/performance-optimization",
+   "roles": [
+    "performance"
+   ]
+  },
+  {
+   "id": "addyosmani/agent-skills/ci-cd-and-automation",
+   "roles": [
+    "devops"
+   ]
+  },
+  {
+   "id": "addyosmani/agent-skills/observability-and-instrumentation",
+   "roles": [
+    "devops"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/django-expert",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "django"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/flask-expert",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "flask"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/fastapi-expert",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "fastapi"
+   ]
+  },
+  {
+   "id": "github/awesome-copilot/java-springboot",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "spring"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/nestjs-expert",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "nestjs"
+   ]
+  },
+  {
+   "id": "wshobson/agents/nodejs-backend-patterns",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "express"
+   ],
+   "unless": [
+    "nestjs"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/laravel-specialist",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "laravel"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/php-pro",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "php"
+   ],
+   "also": [
+    "new-project"
+   ],
+   "unless": [
+    "laravel"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/rails-expert",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "rails"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/csharp-developer",
+   "roles": [
+    "developer",
+    "backend"
+   ],
+   "when": [
+    "csharp"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/golang-pro",
+   "roles": [
+    "developer",
+    "backend"
+   ],
+   "when": [
+    "go"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/rust-engineer",
+   "roles": [
+    "developer"
+   ],
+   "when": [
+    "rust"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/kotlin-specialist",
+   "roles": [
+    "developer"
+   ],
+   "when": [
+    "kotlin"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/swift-expert",
+   "roles": [
+    "developer"
+   ],
+   "when": [
+    "swift"
+   ]
+  },
+  {
+   "id": "trailofbits/skills/modern-cpp",
+   "roles": [
+    "developer",
+    "security"
+   ],
+   "when": [
+    "cpp"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/flutter-expert",
+   "roles": [
+    "developer"
+   ],
+   "when": [
+    "flutter"
+   ],
+   "also": [
+    "new-project"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/python-pro",
+   "roles": [
+    "developer"
+   ],
+   "when": [
+    "python"
+   ],
+   "also": [
+    "new-project"
+   ],
+   "unless": [
+    "django",
+    "flask",
+    "fastapi"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/react-expert",
+   "roles": [
+    "frontend"
+   ],
+   "when": [
+    "react"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/nextjs-developer",
+   "roles": [
+    "frontend"
+   ],
+   "when": [
+    "nextjs"
+   ],
+   "also": [
+    "new-project"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/vue-expert",
+   "roles": [
+    "frontend"
+   ],
+   "when": [
+    "vue"
+   ],
+   "also": [
+    "new-project"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/angular-architect",
+   "roles": [
+    "frontend"
+   ],
+   "when": [
+    "angular"
+   ]
+  },
+  {
+   "id": "wshobson/agents/react-state-management",
+   "roles": [
+    "frontend"
+   ],
+   "when": [
+    "react"
+   ]
+  },
+  {
+   "id": "anthropics/skills/frontend-design",
+   "roles": [
+    "frontend"
+   ],
+   "when": [
+    "web"
+   ],
+   "also": [
+    "new-project"
+   ]
+  },
+  {
+   "id": "wshobson/agents/typescript-advanced-types",
+   "roles": [
+    "developer",
+    "frontend"
+   ],
+   "when": [
+    "typescript"
+   ]
+  },
+  {
+   "id": "getsentry/skills/django-access-review",
+   "roles": [
+    "security"
+   ],
+   "when": [
+    "django"
+   ]
+  },
+  {
+   "id": "getsentry/skills/django-perf-review",
+   "roles": [
+    "performance"
+   ],
+   "when": [
+    "django"
+   ]
+  },
+  {
+   "id": "wshobson/agents/python-anti-patterns",
+   "roles": [
+    "reviewer"
+   ],
+   "when": [
+    "python"
+   ]
+  },
+  {
+   "id": "wshobson/agents/postgresql-table-design",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "postgres"
+   ]
+  },
+  {
+   "id": "redis/agent-skills/redis-core",
+   "roles": [
+    "backend"
+   ],
+   "when": [
+    "redis"
+   ]
+  },
+  {
+   "id": "github/awesome-copilot/supabase-rls-policies",
+   "roles": [
+    "backend",
+    "security"
+   ],
+   "when": [
+    "supabase"
+   ]
+  },
+  {
+   "id": "cloudflare/skills/workers-best-practices",
+   "roles": [
+    "backend",
+    "devops"
+   ],
+   "when": [
+    "cloudflare"
+   ]
+  },
+  {
+   "id": "addyosmani/agent-skills/api-and-interface-design",
+   "roles": [
+    "backend"
+   ],
+   "stand_in_when": [
+    "api"
+   ]
+  },
+  {
+   "id": "addyosmani/agent-skills/security-and-hardening",
+   "roles": [
+    "security",
+    "backend"
+   ],
+   "stand_in_when": [
+    "auth",
+    "api"
+   ]
+  },
+  {
+   "id": "addyosmani/agent-skills/frontend-ui-engineering",
+   "roles": [
+    "frontend"
+   ],
+   "stand_in_when": [
+    "web"
+   ]
+  },
+  {
+   "id": "wshobson/agents/auth-implementation-patterns",
+   "roles": [
+    "backend",
+    "security"
+   ],
+   "when": [
+    "auth"
+   ]
+  },
+  {
+   "id": "openai/skills/security-best-practices",
+   "roles": [
+    "security"
+   ],
+   "when": [
+    "python",
+    "node",
+    "typescript",
+    "go"
+   ]
+  },
+  {
+   "id": "github/awesome-copilot/github-actions-hardening",
+   "roles": [
+    "security",
+    "devops"
+   ],
+   "when": [
+    "github-actions"
+   ]
+  },
+  {
+   "id": "wshobson/agents/k8s-security-policies",
+   "roles": [
+    "security"
+   ],
+   "when": [
+    "kubernetes"
+   ]
+  },
+  {
+   "id": "wshobson/agents/python-testing-patterns",
+   "roles": [
+    "tester"
+   ],
+   "when": [
+    "python"
+   ]
+  },
+  {
+   "id": "wshobson/agents/javascript-testing-patterns",
+   "roles": [
+    "tester"
+   ],
+   "when": [
+    "node",
+    "typescript"
+   ]
+  },
+  {
+   "id": "Jeffallan/claude-skills/playwright-expert",
+   "roles": [
+    "tester"
+   ],
+   "when": [
+    "playwright"
+   ]
+  },
+  {
+   "id": "wshobson/agents/e2e-testing-patterns",
+   "roles": [
+    "tester"
+   ],
+   "when": [
+    "cypress"
+   ]
+  },
+  {
+   "id": "wshobson/agents/python-performance-optimization",
+   "roles": [
+    "performance"
+   ],
+   "when": [
+    "python"
+   ]
+  },
+  {
+   "id": "wshobson/agents/go-concurrency-patterns",
+   "roles": [
+    "performance"
+   ],
+   "when": [
+    "go"
+   ]
+  },
+  {
+   "id": "wshobson/agents/k8s-manifest-generator",
+   "roles": [
+    "devops"
+   ],
+   "when": [
+    "kubernetes"
+   ]
+  },
+  {
+   "id": "wshobson/agents/helm-chart-scaffolding",
+   "roles": [
+    "devops"
+   ],
+   "when": [
+    "helm"
+   ]
+  },
+  {
+   "id": "hashicorp/agent-skills/terraform-style-guide",
+   "roles": [
+    "devops"
+   ],
+   "when": [
+    "terraform"
+   ]
+  }
+ ]
+}

@@ -117,7 +117,8 @@ let TOKEN='__TOKEN__';
 const LANG=(()=>{try{const s=localStorage.getItem('kovan.lang');if(s==='tr'||s==='en')return s;}catch(e){}const d='__LANG__';if(d==='tr'||d==='en')return d;return /^tr\b/i.test(navigator.language||'')?'tr':'en';})();
 document.documentElement.lang=LANG;
 const TR={'Skill market':'Beceri pazarı','Sessions':'Oturumlar','Office':'Ofis','Your library':'Kütüphanen','GitHub':'GitHub','Close':'Kapat',
-  libnote:'Kurulu beceriler. Bir ekibin ayarlarında (Beceriler sütunu) bir role ver; rol beceriyi yalnız görevi gerektirdiğinde okur.',
+  libnote:'Kurulu beceriler. Ekiplerin ihtiyacını Kovan kendisi seçip kurar; buradan istediğini ekleyip bir role de verebilirsin. Rol bir beceriyi yalnız görevi gerektirdiğinde okur.',
+  autolead:'Kovan her ekibin rollerine gereken becerileri kendisi seçip kurar: hedefe, kilometre taşına ve projenin dosyalarına bakar, içeriğini okuduğu {k} becerilik bir listeden seçer. Burada bütün pazarı gezip fazlasını ekleyebilirsin.',auto:'kovan kurdu',
   lead:'{n} beceri, en çok yıldız alan {s} açık kaynak koleksiyondan; her biri kaynağından, katalogdaki sabit commit\'te kurulur ve kurmadan önce taranır. Beceri, rollerinin uyguladığı talimattır: kurmadan önce oku.',
   search:'Ara: güvenlik, test, react, terraform, inceleme…',allsrc:'Bütün kaynaklar',all:'Hepsi',
   count:'{n} beceri',more:'Daha fazla göster',install:'Kur',installed:'Kurulu',remove:'Kaldır',read:'Oku',taken:'Aynı adda başka bir beceri kurulu',
@@ -129,7 +130,8 @@ const TR={'Skill market':'Beceri pazarı','Sessions':'Oturumlar','Office':'Ofis'
   perskill:'beceri başına lisans',official:'resmî',offtip:'Teknolojinin sahibi (ya da kendi denetimleri için bir güvenlik firması) yayımlıyor',give:'Role ver',giveto:'Ver',pickcrew:'Ekip seç',gave:'{n}, {c} ekibinde {r} rolüne verildi; sonraki turunda okur.',already:'Bu rolde zaten var.',full:'Bir rol en çok 12 beceri alır.',nocrew:'Beceri verilecek ekip yok.',
   roles:{planner:'Planlayıcı',developer:'Geliştirici',tester:'Testçi',reviewer:'İnceleyici',security:'Güvenlik denetçisi',docs:'Belgeleyici',devops:'DevOps mühendisi',frontend:'Ön yüz geliştirici',backend:'Arka yüz geliştirici',scout:'Kâşif'},
   depts:{security:'Güvenlik',tester:'Test',reviewer:'İnceleme',devops:'DevOps',frontend:'Ön yüz',backend:'Arka yüz',docs:'Belgeler',planner:'Planlama / ürün',developer:'Geliştirme',business:'İş / yönetim',general:'Genel'}};
-const EN={libnote:'Installed skills. Give them to a role in a crew\'s settings (Skills column); a role reads one only when its task needs it.',
+const EN={libnote:'Installed skills. Kovan picks and installs what its crews need by itself; add more here and give one to a role. A role reads a skill only when its task needs it.',
+  autolead:'Kovan picks the skills each crew\'s roles need by itself: from the goal, the milestone and the project\'s files, out of a list of {k} skills it has read. Here you can browse the whole market and add more.',auto:'picked by kovan',
   lead:'{n} skills from the {s} most-starred open-source collections; each installs from its source at the catalogue\'s pinned commit and is scanned first. A skill is instructions your roles follow: read it before you add it.',
   search:'Search: security, testing, react, terraform, review…',allsrc:'All sources',all:'All',
   count:'{n} skills',more:'Show more',install:'Install',installed:'Installed',remove:'Remove',read:'Read',taken:'Another skill of this name is installed',
@@ -160,14 +162,14 @@ async function load(append){
   const want=(state.q+' '+(state.src?state.src:'')).trim();
   const j=await get('/api/skills/market?q='+encodeURIComponent(want)+'&dept='+encodeURIComponent(state.dept)+'&offset='+(append?state.offset:0));
   if(!append){state.items=[];state.offset=0;}
-  if(j.sources){state.sources=j.sources;state.library=j.library||[];state.departments=j.departments||{};state.built=j.built;state.crews=j.crews||[];}
+  if(j.sources){state.sources=j.sources;state.library=j.library||[];state.departments=j.departments||{};state.built=j.built;state.crews=j.crews||[];state.picks=j.picks||0;}
   let items=j.skills;if(state.src)items=items.filter(x=>x.repo===state.src);
   state.items=state.items.concat(items);state.total=j.total;state.offset+=j.skills.length;
   render();
 }
 function render(){
   const total=state.sources.reduce((a,s)=>a+(s.skills||0),0);
-  $('lead').textContent=t('lead',{n:total,s:state.sources.length})+(state.built?' · '+t('built',{d:state.built}):'');
+  $('lead').textContent=(state.picks?t('autolead',{k:state.picks})+' ':'')+t('lead',{n:total,s:state.sources.length})+(state.built?' · '+t('built',{d:state.built}):'');
   if(!$('src').options.length){$('src').innerHTML='<option value="">'+esc(t('allsrc'))+'</option>'+state.sources.slice().sort((a,b)=>b.stars-a.stars)
     .map(s=>'<option value="'+esc(s.repo)+'">'+esc(s.title)+' · '+fmtStars(s.stars)+'★ · '+s.skills+'</option>').join('');}
   const ds=Object.entries(state.departments).sort((a,b)=>b[1]-a[1]);
@@ -177,7 +179,7 @@ function render(){
   $('grid').innerHTML=state.items.length?state.items.map(card).join(''):'<div class="empty">'+esc(t('none'))+'</div>';
   $('more').hidden=state.src||state.offset>=state.total;$('more').textContent=t('more');
   const lib=state.library;
-  $('lib').innerHTML=lib.length?lib.map(x=>'<li><div><code>'+esc(x.name)+'</code><small>'+esc(x.source==='yours'?((x.origin&&x.origin.repo)||t('mine')):x.source==='kovan'?t('bundled'):t('plugin')+' · '+x.source)+'</small></div>'+
+  $('lib').innerHTML=lib.length?lib.map(x=>'<li><div><code>'+esc(x.name)+'</code><small>'+esc(x.source==='yours'?((x.origin&&x.origin.repo)||t('mine')):x.source==='kovan'?t('bundled'):x.source==='kovan-auto'?t('auto')+((x.origin&&x.origin.repo)?' · '+x.origin.repo:''):t('plugin')+' · '+x.source)+'</small></div>'+
     '<button class="btn" data-give="'+esc(x.name)+'">'+esc(t('give'))+'</button>'+
     (x.source==='yours'?'<button class="btn danger" data-rm="'+esc(x.name)+'">'+esc(t('remove'))+'</button>':'')+'</li>').join(''):'<li>'+esc(t('nolib'))+'</li>';
   $('srcs').innerHTML='<b>'+esc(t('sources'))+'</b>'+state.sources.slice().sort((a,b)=>b.stars-a.stars).map(s=>'<div><a href="https://github.com/'+esc(s.repo)+'" target="_blank" rel="noopener noreferrer">'+esc(s.repo)+'</a><span>'+fmtStars(s.stars)+'★ · '+esc(s.license||t('perskill'))+'</span></div>').join('');

@@ -102,8 +102,9 @@ class CrewSkillTests(CrewTestCase):
         super().tearDown()
 
     def team_crew(self, **opts):
+        # kovan's own picks (skillpick.py, tests/test_skillpick.py) off: the skills you choose, and the defaults
         options = {'check': '%s -c "import sys; sys.exit(0)"' % PY, 'plan_approval': False, 'replan': 'auto',
-                   'scout': False, 'tester': True}
+                   'scout': False, 'tester': True, 'auto_skills': False}
         options.update(opts)
         return self.crews.create('Skilled crew', 'Build a tiny thing.', '', 'goal', self.work, options, team=['security'])
 

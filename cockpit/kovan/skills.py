@@ -4,6 +4,9 @@ A skill is a folder with a ``SKILL.md`` (front matter ``name`` and ``description
 Claude Code and the community skill collections use. kovan ships a few (``kovan/skills/``); your own and the ones you
 install live in ``<config dir>/skills/`` and win over a bundled one of the same name.
 
+kovan also picks skills by itself (skillpick.py): for every role, from the goal, the milestone and the project's files,
+out of a short list it has read, installed into its own folder (``<state dir>/skills``).
+
 A role does not get the skill bodies in its prompt. Its charter lists the skills assigned to it — name, one-line
 description and the path of the SKILL.md — and the role reads one when its task needs it. That costs a line per skill
 instead of the whole library on every request (Claude Code's own Skill tool lists every installed skill on every
@@ -100,14 +103,15 @@ def library():
     by name."""
     from . import plugins
     found = {}
-    for root, source in [(BUNDLED, 'kovan')] + plugins.skill_roots() + [(user_dir(), 'yours')]:
+    from .skillpick import auto_dir
+    for root, source in [(BUNDLED, 'kovan'), (auto_dir(), 'kovan-auto')] + plugins.skill_roots() + [(user_dir(), 'yours')]:
         try:
             names = sorted(os.listdir(root))
         except OSError:
             continue
         for entry in names:
             folder = os.path.join(root, entry)
-            if os.path.isdir(folder) and not entry.startswith('.'):
+            if os.path.isdir(folder) and not entry.startswith('.') and not entry.endswith('.part'):
                 skill = read_skill(folder, source)
                 if skill:
                     found[skill['name']] = skill
@@ -115,10 +119,12 @@ def library():
 
 
 def for_role(crew, role):
-    """The skills of the library assigned to this role (options.skills; names not in the library are left out)."""
-    from . import plugins
+    """The skills of the library assigned to this role: yours (options.skills), the crew's plugins', then the ones kovan
+    picked (skillpick.py, with ``auto_skills``); names not in the library are left out."""
+    from . import plugins, skillpick
     names = list(((crew.get('options') or {}).get('skills') or {}).get(role) or [])
     names += [n for n in plugins.skill_names(crew, role) if n not in names]     # and the crew's plugins' skills
+    names += [n for n in skillpick.picked(crew, role) if n not in names]
     if not names:
         return []
     have = {s['name']: s for s in library()}
@@ -130,9 +136,33 @@ def note(crew, role):
     skills = for_role(crew, role)
     if not skills:
         return ''
+    from .skillpick import picked
     return ('\n\nSkills: instructions written for tasks like yours. Read one (its SKILL.md, and any file it points to) '
             'when your task needs it, not before; follow it where it fits this project:\n' +
-            '\n'.join('- %s — %s (`%s`)' % (s['name'], s['description'] or 'no description', s['path']) for s in skills))
+            '\n'.join('- %s — %s (`%s`)' % (s['name'], _line(s), s['path']) for s in skills) +
+            (UNATTENDED if picked(crew, role) else ''))
+
+
+# Published skills are written for someone working next to a person: kovan's roles work alone and kovan owns the git
+# history, so a role that got skills kovan picked is told which of their steps to leave out.
+UNATTENDED = ('\nThese skills were written for work with a person at hand. Where one says to ask someone or wait for '
+              'approval, to commit, branch, push, bisect or open a pull request, to start other agents, to install tools, '
+              'to touch a live or shared environment, or to edit the agents\' instruction files (CLAUDE.md, AGENTS.md), '
+              'skip that step: kovan does what is its to do, and what needs a decision goes in your reply. Your own '
+              'instructions come first.')
+
+
+def _line(skill):
+    """A skill's description in the charter; a skill kovan picked is cut at a sentence, near skillpick.DESCRIPTION."""
+    text = skill['description'] or 'no description'
+    if skill.get('source') != 'kovan-auto':
+        return text
+    from .skillpick import DESCRIPTION
+    if len(text) <= DESCRIPTION:
+        return text
+    cut = text[:DESCRIPTION]
+    end = max(cut.rfind('. '), cut.rfind('; '))
+    return cut[:end + 1] if end > DESCRIPTION // 2 else cut.rsplit(' ', 1)[0] + '…'
 
 
 def dirs(crew, role):
@@ -231,7 +261,17 @@ def departments():
 
 def _fetch(entry, tmp):
     """The entry's folder from its repository, at the catalogue's commit (shallow, only that folder)."""
+    fetch_many([entry], tmp)
+    folder = os.path.join(tmp, entry['path'])
+    if not os.path.isfile(os.path.join(folder, 'SKILL.md')):
+        raise server.KovanError('%s has no SKILL.md at %s' % (entry['id'], entry['commit'][:10]))
+    return folder
+
+
+def fetch_many(entries, tmp):
+    """The folders of these entries (one repository, one commit) into ``tmp``: a shallow fetch of only those folders."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT='0')
+    entry = entries[0]
     url = 'https://github.com/%s.git' % entry['repo']
 
     def git(*args, timeout=180):
@@ -240,13 +280,11 @@ def _fetch(entry, tmp):
             raise server.KovanError('git %s failed: %s' % (args[0], server.clip((r.stderr or '').strip(), 300)))
     git('init', '--quiet')
     git('remote', 'add', 'origin', url)
-    git('sparse-checkout', 'set', '--no-cone', '/' + entry['path'].strip('/') + '/')
+    paths = sorted({e['path'].strip('/') for e in entries})
+    if all(paths):              # a skill at the repository's root (a one-skill repository) takes the whole checkout
+        git('sparse-checkout', 'set', '--no-cone', *['/%s/' % x for x in paths])
     git('fetch', '--quiet', '--depth', '1', '--filter=blob:none', 'origin', entry['commit'])
     git('checkout', '--quiet', 'FETCH_HEAD')
-    folder = os.path.join(tmp, entry['path'])
-    if not os.path.isfile(os.path.join(folder, 'SKILL.md')):
-        raise server.KovanError('%s has no SKILL.md at %s' % (entry['id'], entry['commit'][:10]))
-    return folder
 
 
 def install(source, force=False, report=None):

@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 
-from . import brain, ci, doctor, economy, plugins, providers, server, skills, trace
+from . import brain, ci, doctor, economy, plugins, providers, server, skillpick, skills, trace
 from .crew_text import (TR_ROLE, OPTION_TR, _role, TR_LINES, TR_REASONS, PREFLIGHT_TR, PREFLIGHT_REASONS,
     localize_preflight, localize_reason, localize, SEVERITY_TR)  # noqa: F401
 from .policy import (FILE_TOOLS, FREE_TOOLS, WEB_TOOLS, SECRET_FILE, SAFE_COMMAND, QUIET, BENIGN_TAILS, FORBIDDEN,
@@ -73,8 +73,11 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                                             # created before it read the option as off: see structured)
                    'lean_tools': True,      # role sessions get only the tools their job needs and no MCP servers (crews
                                             # created before it read the option as off: see role_tools)
-                   'skills': {},            # role key -> skill names from the library (skills.py); a new crew gets
-                                            # skills.DEFAULTS unless you choose
+                   'skills': {},            # role key -> skill names from the library (skills.py) you give the role
+                   'auto_skills': True,     # kovan picks each role's skills from the goal, the milestone and the
+                                            # project's files and installs them (skillpick.py); without it a new crew
+                                            # gets skills.DEFAULTS unless you choose. Crews created before lack the key
+                                            # and read it as off.
                    'shares': {},            # role key -> percent of the goal's budget that department may use (with a
                                             # budget; over it the crew asks before the role's next turn)
                    'plugins': [],           # environment plugins (plugins.py): commands, skills, notes for the tools
@@ -98,7 +101,7 @@ EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quo
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
                     'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report',
-                    'when_needed', 'routing', 'skills', 'shares', 'brain', 'plugins'}
+                    'when_needed', 'routing', 'skills', 'auto_skills', 'shares', 'brain', 'plugins'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
 REST_AFTER = 3600           # a usage pause longer than this runs the idle command, as the end of the working hours does          # with the advisor approving: it answers a milestone's blockers this many times, then you do
@@ -1616,7 +1619,20 @@ class Crews:
                             self.items[crew['id']] = crew
                     except (OSError, ValueError):
                         server.log('could not read crew %s' % name)
+            # the skills kovan picked for the crews still at work, in case its folder lost some
+            skillpick.ensure(sorted({i for c in self.items.values() if c.get('phase') != 'done'
+                                     and c['options'].get('auto_skills') for i in (c.get('skills_auto') or {}).get('ids') or []}))
         self.reindex()
+
+    def repick(self, crew, install=True):
+        """kovan picks the roles' skills again (skillpick.py) and installs what is missing; the trace keeps a change."""
+        try:
+            new = skillpick.refresh(crew, install=install)
+        except (OSError, ValueError) as e:      # picking is a help: a crew never stops for it
+            server.log('skills: picking failed for %s: %s' % (crew['id'], e))
+            return
+        if new:
+            self.trace(crew, 'skills', roles=new['roles'], signals=new['signals'])
 
     # ---- persistence
     def trace(self, crew, kind, **data):
@@ -1758,6 +1774,7 @@ class Crews:
                 'progress': {'done': done, 'total': len(plan)},
                 'current': {'title': cur['title'], 'step': crew.get('step'), 'attempts': cur['attempts']} if cur else None,
                 'attention': crew.get('attention'), 'roles': crew.get('roles') or {}, 'options': crew['options'],
+                'skills_auto': crew.get('skills_auto') if crew['options'].get('auto_skills') else None,
                 'template': crew.get('template') or 'feature', 'git': crew.get('git'),
                 'team': [{k: r.get(k) for k in ('key', 'title', 'stage', 'block_on', 'about', 'preset')} for r in crew.get('team') or []],
                 'created_at': crew['created_at'], 'updated_at': crew.get('updated_at'), 'busy': self.busy.get(crew['id']),
@@ -1804,18 +1821,23 @@ class Crews:
             out['own'] = len(own[0]) >= OWN_HISTORY
         return out
 
-    def suggest(self, goal, lang='en'):
-        """The general manager's proposal for a new goal: a template, the crew it brings and a price for a typical
-        plan of that template."""
+    def suggest(self, goal, lang='en', directory=''):
+        """The general manager's proposal for a new goal: a template, the crew it brings, a price for a typical
+        plan of that template and the skills kovan would give each role (skillpick.py; from the goal and, when you
+        named it, the project folder)."""
         key, word = suggest_template(goal)
         tpl = TEMPLATES[key]
         roles = ['planner', 'developer', 'reviewer'] + (['tester'] if tpl['tester'] else [])
-        team = [TR_ROLE.get(TITLES[r], TITLES[r]) if lang == 'tr' else TITLES[r] for r in roles]
-        team += [pick(ROLE_PRESETS[k]['title'], lang) for k in tpl['team']]
+        title = {r: TR_ROLE.get(TITLES[r], TITLES[r]) if lang == 'tr' else TITLES[r] for r in roles}
+        title.update({k: pick(ROLE_PRESETS[k]['title'], lang) for k in tpl['team']})
+        team = [title[r] for r in roles] + [title[k] for k in tpl['team']]
         with self.lock:
             cost = price(milestone_costs(self.items.values()), TYPICAL_MILESTONES[key])
+        picks = skillpick.preview(goal, directory, ['planner', 'developer'] + (['tester'] if tpl['tester'] else []) +
+                                  ['reviewer'] + list(tpl['team']))
         return {'template': key, 'word': word, 'title': pick(tpl['title'], lang), 'tester': tpl['tester'], 'team': team,
-                'estimate': cost}
+                'estimate': cost, 'signals': picks['signals'],
+                'skills': [{'role': r, 'title': title.get(r, r), 'skills': v} for r, v in picks['roles'].items()]}
 
     def list(self):
         with self.lock:
@@ -1841,10 +1863,13 @@ class Crews:
         if template not in TEMPLATES:
             raise server.KovanError('unknown template')
         team = clean_team(TEMPLATES[template]['team'] if team is None else team, opts['lang'])
-        given = (options or {}).get('skills')
-        mentioned = set(given) if isinstance(given, dict) else set()     # a role you left empty keeps none
-        opts['skills'] = dict(skills.defaults([r for r in (['tester'] if opts['tester'] else []) + [t['key'] for t in team]
-                                               if r not in mentioned]), **opts['skills'])
+        if opts['auto_skills']:     # kovan picks (skillpick.py); what you named for a role comes first
+            opts['skills'] = {r: v for r, v in opts['skills'].items() if v}
+        else:
+            given = (options or {}).get('skills')
+            mentioned = set(given) if isinstance(given, dict) else set()     # a role you left empty keeps none
+            opts['skills'] = dict(skills.defaults([r for r in (['tester'] if opts['tester'] else []) + [t['key'] for t in team]
+                                                   if r not in mentioned]), **opts['skills'])
         plugins.apply(opts)                 # the plugins' first settings (only where empty) and sandbox domains
         if TEMPLATES[template].get('needs_code') and workspace_listing(directory) in ('(empty)', '(unreadable)'):
             raise server.KovanError('an audit crew needs a folder with code in it')
@@ -1869,6 +1894,7 @@ class Crews:
                 'plan': None, 'ideas': [], 'current': 0, 'step': None, 'wait': None, 'feedback': None,
                 'plan_feedback': None, 'notes': [], 'board': [], 'attention': None, 'resume_at': None,
                 'paused_from': None, 'stats': {'turns': 0, 'checks': 0}, 'git_at_start': bool(scheduled and git_info)}
+        self.repick(crew, install=not self.read_only)
         with self.lock:
             self.items[crew['id']] = crew
             server.STORE.add_dir(directory)
@@ -2017,6 +2043,8 @@ class Crews:
             self.say(crew, 'you', 'Settings changed: %s.' % ', '.join(changed), kind='decision')
             if set(changed) & {k for k, _ in doctor.COMMANDS}:
                 self.preflight(crew)
+            if 'auto_skills' in changed:
+                self.repick(crew)
             server.log('action: crew %s settings %s' % (crew_id, ','.join(changed)))
             return self.detail(crew)
 
@@ -3272,6 +3300,7 @@ class Crews:
             if m['status'] == 'pending':
                 m['status'] = 'active'
                 self.mark_five(crew, m)
+                self.repick(crew)       # the milestone may bring a technology the project did not show yet
                 if scout_on(crew):
                     m['scout'] = 'due'
                 seat = dev_seat(crew, m)

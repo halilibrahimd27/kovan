@@ -259,8 +259,9 @@ def check_environment(r, state_dir, port, launched, added, dropped):
                'Code or pass --claude-bin')
     from . import providers, skills
     lib = skills.library()
-    r.line('ok', 'skills: %d in the library (%d of yours in %s)' % (len(lib), sum(1 for x in lib if x['source'] == 'yours'),
-                                                                   server.tilde(skills.user_dir())))
+    r.line('ok', 'skills: %d in the library (%d of yours in %s, %d kovan picked for its crews)' % (
+        len(lib), sum(1 for x in lib if x['source'] == 'yours'), server.tilde(skills.user_dir()),
+        sum(1 for x in lib if x['source'] == 'kovan-auto')))
     codex = providers.status(fresh=True).get('codex') or {}
     if not codex.get('installed'):
         r.line('note', 'codex: not installed (optional: crew roles can run on the Codex CLI — brew install --cask codex)')

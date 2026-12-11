@@ -34,10 +34,13 @@ tester, reviewer, security, DevOps), and you watch them work in a 3D **office** 
 - **Each role on the CLI and model you choose.** A role runs on **Claude Code or Codex**, with its own model and
   effort: the Developer on Claude Code with `opus`, the Security auditor on Codex with `gpt-6.2-astra`, in the same
   crew.
-- **A skill market and environment plugins.** Roles get skills (`SKILL.md` folders, the format Claude Code uses) and
-  read one only when the task needs it. The market holds 2,265 skills from 31 of the most-starred open-source
-  collections (Superpowers, Anthropic, gstack, Trail of Bits, Google, Microsoft, OpenAI, Sentry…): read one, install
-  it from its source at a pinned commit, give it to a role. Every install is scanned first for hidden text, prompt
+- **Skills kovan picks, a skill market and environment plugins.** Roles get skills (`SKILL.md` folders, the format
+  Claude Code uses) and read one only when the task needs it. kovan picks them itself: from the goal, the milestone and
+  the project's files it gives each role the ones its work needs (TDD and systematic debugging for the Developer,
+  Django or Spring Boot or React skills when the project uses them…) out of a list it has read, and installs them.
+  The market holds 2,265 skills from 31 of the most-starred open-source collections (Superpowers, Anthropic, gstack,
+  Trail of Bits, Google, Microsoft, OpenAI, Sentry…) to browse and add more: read one, install it from its source at
+  a pinned commit, give it to a role. Every install is scanned first for hidden text, prompt
   injection and scripts that fetch and run code. Plugins for Docker, GitHub, GitLab, Jenkins and Sentry are found in
   the project and bring the commands a role may run without asking, the ones that always ask you, and the skills that
   go with them.

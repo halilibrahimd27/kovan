@@ -29922,17 +29922,21 @@
 },
 {
 "department": "security",
-"description": "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, pen tests, or the security review of one change (a diff, branch, merge request, or pull request, in a session or in CI). Run the complete workflow only for explicit codebase audit or pen-test requests, ful",
-"files": 4,
+"description": "Security guidance and vulnerability review for codebases, APIs, services, CLI tools, libraries, and daemons. Use for security questions, focused reviews, vulnerability research, security audits, pen tests, or the security review of one change (a diff, branch, merge request, or pull request, in a session or in CI). Run a full audit only for explicit codebase audit or pen-test requests, full/compreh",
+"files": 75,
 "id": "cloudflare/security-audit-skill/security-audit",
-"kb": 84,
+"kb": 1631,
 "license": "MIT",
 "name": "security-audit",
-"notes": [],
-"path": "bench/audit-variants/lean",
+"notes": [
+"touches credentials (SSH keys, cloud or registry logins)",
+"touches credentials (SSH keys, cloud or registry logins)",
+"hidden characters (U+202E): the text the agent reads differs from what you see (in a test)"
+],
+"path": "skills/security-audit",
 "repo": "cloudflare/security-audit-skill",
-"scan": "clean",
-"scripts": 0
+"scan": "medium",
+"scripts": 32
 },
 {
 "department": "security",
@@ -31950,7 +31954,7 @@
 "official": true,
 "repo": "anthropics/skills",
 "skills": 18,
-"stars": 206878,
+"stars": 206945,
 "title": "Anthropic"
 },
 {
@@ -31960,7 +31964,7 @@
 "official": false,
 "repo": "obra/superpowers",
 "skills": 15,
-"stars": 336104,
+"stars": 336212,
 "title": "Superpowers"
 },
 {
@@ -31970,7 +31974,7 @@
 "official": false,
 "repo": "addyosmani/agent-skills",
 "skills": 25,
-"stars": 124067,
+"stars": 124118,
 "title": "Addy Osmani"
 },
 {
@@ -31980,7 +31984,7 @@
 "official": false,
 "repo": "garrytan/gstack",
 "skills": 72,
-"stars": 143461,
+"stars": 143512,
 "title": "gstack"
 },
 {
@@ -31990,7 +31994,7 @@
 "official": true,
 "repo": "cloudflare/security-audit-skill",
 "skills": 1,
-"stars": 84306,
+"stars": 84410,
 "title": "Cloudflare security audit"
 },
 {
@@ -32000,7 +32004,7 @@
 "official": true,
 "repo": "trailofbits/skills",
 "skills": 98,
-"stars": 8762,
+"stars": 8764,
 "title": "Trail of Bits"
 },
 {
@@ -32010,7 +32014,7 @@
 "official": true,
 "repo": "getsentry/skills",
 "skills": 30,
-"stars": 1243,
+"stars": 1244,
 "title": "Sentry"
 },
 {
@@ -32020,7 +32024,7 @@
 "official": true,
 "repo": "openai/skills",
 "skills": 33,
-"stars": 29442,
+"stars": 29440,
 "title": "OpenAI"
 },
 {
@@ -32030,7 +32034,7 @@
 "official": true,
 "repo": "google/skills",
 "skills": 234,
-"stars": 25932,
+"stars": 25947,
 "title": "Google"
 },
 {
@@ -32040,7 +32044,7 @@
 "official": true,
 "repo": "microsoft/skills",
 "skills": 212,
-"stars": 3330,
+"stars": 3331,
 "title": "Microsoft"
 },
 {
@@ -32050,7 +32054,7 @@
 "official": true,
 "repo": "cloudflare/skills",
 "skills": 25,
-"stars": 3652,
+"stars": 3653,
 "title": "Cloudflare"
 },
 {
@@ -32070,7 +32074,7 @@
 "official": true,
 "repo": "supabase/agent-skills",
 "skills": 2,
-"stars": 3229,
+"stars": 3231,
 "title": "Supabase"
 },
 {
@@ -32080,7 +32084,7 @@
 "official": true,
 "repo": "stripe/ai",
 "skills": 11,
-"stars": 2131,
+"stars": 2132,
 "title": "Stripe"
 },
 {
@@ -32120,7 +32124,7 @@
 "official": true,
 "repo": "huggingface/skills",
 "skills": 23,
-"stars": 11495,
+"stars": 11494,
 "title": "Hugging Face"
 },
 {
@@ -32130,7 +32134,7 @@
 "official": true,
 "repo": "expo/skills",
 "skills": 25,
-"stars": 4390,
+"stars": 4395,
 "title": "Expo"
 },
 {
@@ -32140,7 +32144,7 @@
 "official": false,
 "repo": "Leonxlnx/taste-skill",
 "skills": 1,
-"stars": 128078,
+"stars": 128157,
 "title": "Taste"
 },
 {
@@ -32150,7 +32154,7 @@
 "official": false,
 "repo": "pbakaus/impeccable",
 "skills": 1,
-"stars": 125120,
+"stars": 125224,
 "title": "Impeccable"
 },
 {
@@ -32160,7 +32164,7 @@
 "official": false,
 "repo": "emilkowalski/skills",
 "skills": 22,
-"stars": 64568,
+"stars": 64628,
 "title": "Emil Kowalski"
 },
 {
@@ -32170,7 +32174,7 @@
 "official": false,
 "repo": "cathrynlavery/diagram-design",
 "skills": 1,
-"stars": 81402,
+"stars": 81455,
 "title": "Diagram design"
 },
 {
@@ -32180,7 +32184,7 @@
 "official": false,
 "repo": "tt-a1i/archify",
 "skills": 6,
-"stars": 107602,
+"stars": 107714,
 "title": "Archify"
 },
 {
@@ -32190,7 +32194,7 @@
 "official": false,
 "repo": "blader/humanizer",
 "skills": 1,
-"stars": 79306,
+"stars": 79403,
 "title": "Humanizer"
 },
 {
@@ -32200,7 +32204,7 @@
 "official": false,
 "repo": "OthmanAdi/planning-with-files",
 "skills": 7,
-"stars": 28485,
+"stars": 28493,
 "title": "Planning with files"
 },
 {
@@ -32210,7 +32214,7 @@
 "official": false,
 "repo": "phuryn/pm-skills",
 "skills": 70,
-"stars": 28688,
+"stars": 28694,
 "title": "PM skills"
 },
 {
@@ -32220,7 +32224,7 @@
 "official": false,
 "repo": "wshobson/agents",
 "skills": 184,
-"stars": 43442,
+"stars": 43447,
 "title": "wshobson agents"
 },
 {
@@ -32230,7 +32234,7 @@
 "official": false,
 "repo": "github/awesome-copilot",
 "skills": 478,
-"stars": 42028,
+"stars": 42032,
 "title": "GitHub Copilot community"
 },
 {
@@ -32240,7 +32244,7 @@
 "official": false,
 "repo": "Jeffallan/claude-skills",
 "skills": 72,
-"stars": 12659,
+"stars": 12664,
 "title": "Full-stack skills"
 },
 {
@@ -32250,7 +32254,7 @@
 "official": false,
 "repo": "alirezarezvani/claude-skills",
 "skills": 458,
-"stars": 31163,
+"stars": 31169,
 "title": "Claude skills (Rezvani)"
 }
 ],

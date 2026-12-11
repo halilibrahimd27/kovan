@@ -104,7 +104,7 @@ DEPARTMENTS = [
 DEPT_RE = [(d, re.compile(p, re.I)) for d, p in DEPARTMENTS]
 TEXT_GLOBS = ['*.md', '*.txt', '*.py', '*.sh', '*.bash', '*.js', '*.mjs', '*.cjs', '*.ts', '*.json', '*.yaml', '*.yml',
               '*.toml', '*.rb', '*.ps1', 'LICENSE*', 'LICENCE*', 'COPYING*']
-SKIP_DIRS = ('node_modules/', 'test/', 'tests/', '__tests__/', 'fixtures/', 'testdata/')
+SKIP_DIRS = ('node_modules/', 'test/', 'tests/', '__tests__/', 'fixtures/', 'testdata/', 'bench/', 'benchmarks/')
 
 
 OFFICIAL = {'anthropics/skills', 'openai/skills', 'vercel-labs/agent-skills', 'google/skills', 'microsoft/skills',

@@ -458,10 +458,24 @@ crews; crews created before 0.24 keep running every role on its own model until 
 ### Skills
 
 A skill is a folder with a `SKILL.md`: a name, a one-line description and instructions for a kind of task, in the
-format Claude Code and the community skill collections use. kovan ships three — `security-review` (how to audit a
-change: trace inputs to sinks, check authorisation, rate findings), `test-design` (tests that fail on a plausible
-wrong implementation) and `docs-writing` — and a new crew gives them to the Tester, the Security auditor and the
-Documenter. In the crew settings every role has a **Skills** field (names, separated by commas); empty means none.
+format Claude Code and the community skill collections use.
+
+**kovan picks them.** You do not need to know which of thousands of published skills a Django API or a React app
+wants. For every role, kovan reads the goal, the milestone at hand and the project's files (manifests and their
+dependencies, framework files, how much of the code each language is) and gives the role up to six skills from a short
+list it has read (`kovan/skill_picks.json`): a few every crew's role uses — test-driven development, systematic
+debugging and verifying before claiming done for the Developer, a review method and a bug hunt for the Reviewer,
+property-based testing for the Tester, footgun analysis for the security role — and the ones a technology brings
+(Django, Spring Boot, React, PostgreSQL, GitHub Actions, Kubernetes, Terraform…). It picks when the crew is created and
+again when each milestone starts, installs what it picked from the market at the pinned commit into its own folder
+(`~/.local/state/kovan/skills`, only skills whose scan is clean), and tells those roles to skip the steps written for
+a person at hand (ask someone, commit, open a pull request, start other agents). The proposal in the office shows the
+picks before you start; the crew page shows them per role with the stack kovan saw. Names you write in a role's
+**Skills** field come first; the option `auto_skills` turns the picking off (crews created before 0.31 keep the skills
+they had).
+
+kovan also ships three skills of its own — `security-review` (how to audit a change: trace inputs to sinks, check
+authorisation, rate findings), `test-design` (tests that fail on a plausible wrong implementation) and `docs-writing`.
 
 A role does not carry the skill bodies around. Its charter lists its skills with their description and path, and the
 role reads one when its task needs it: a line per skill instead of every installed skill on every request (Claude

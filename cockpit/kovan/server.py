@@ -1869,7 +1869,7 @@ class Handler(BaseHTTPRequestHandler):
             elif u.path == '/api/crew/suggest':
                 if not CREWS:
                     raise KovanError('crews are not available')
-                data = CREWS.suggest(arg('goal')[:6000], arg('lang'))
+                data = CREWS.suggest(arg('goal')[:6000], arg('lang'), arg('dir')[:500])
             elif u.path == '/api/crew/catalog':
                 from .crew import catalog
                 data = dict(catalog(arg('lang')), saved=SETTINGS.roles() if SETTINGS else [])
@@ -1886,7 +1886,7 @@ class Handler(BaseHTTPRequestHandler):
                 data = {'plugins': [{k: x[k] for k in ('name', 'description', 'source', 'tools')} for x in plugins.available()],
                         'detected': plugins.detect(folder) if folder and os.path.isdir(folder) else []}
             elif u.path == '/api/skills/market':
-                from . import skills
+                from . import skillpick, skills
                 offset = int(arg('offset')) if arg('offset').isdigit() else 0
                 data = skills.search(arg('q')[:200], arg('dept')[:20], 60, offset)
                 if not offset:
@@ -1896,7 +1896,7 @@ class Handler(BaseHTTPRequestHandler):
                                          for x in cat.get('sources', [])],
                                 library=[{k: x.get(k) for k in ('name', 'description', 'source', 'origin')}
                                          for x in skills.library()],
-                                crews=skills.crews_view(CREWS))
+                                crews=skills.crews_view(CREWS), picks=len(skillpick.table().get('skills') or []))
             elif u.path == '/api/skills/preview':
                 from . import skills
                 data = skills.preview(arg('id')[:200])
@@ -2215,6 +2215,8 @@ def serve(args):
     STORE = Store(CFG.claude_home, CFG.dirs, CFG.notes, task_roots)
     MANAGER = Manager(CFG.dirs)
     HOLDER = HolderClient(holder_socket(args.port))
+    from . import skillpick
+    skillpick.ENABLED = not args.demo           # kovan picks and installs the crews' skills (not in the demo)
     CREWS = crew.Crews(STATE_DIR, read_only=args.demo)
     extra = CREWS.directories() + [d for d in SETTINGS.data.get('dirs', []) if isinstance(d, str) and os.path.isdir(d)]
     for d in extra:     # crew workspaces and folders you started sessions in, before the holder hands sessions back
