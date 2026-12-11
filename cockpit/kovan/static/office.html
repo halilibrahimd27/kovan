@@ -102,6 +102,7 @@ body.night .team.vacant b{background:#2b2a33b0;color:#9d97a8;border-color:#5d5a6
   <button class="pri" id="give" data-t="give">İş ver</button>
   <button id="tour" data-t="tour">Tanıtım</button>
   <button id="archive" data-t="archive">Arşiv</button>
+  <button id="skillsBtn" data-t="skills">Beceriler</button>
   <button id="tourBreak" data-t="break" style="display:none">☕ Limit doldu</button>
   <button id="settings" title="⚙">⚙</button>
 </div>
@@ -167,7 +168,7 @@ const TX = {
   gNote: ['Ayrıntılı ayarlar (model, mesai, CI) Kontrol odasında.', 'Detailed options (models, hours, CI) are in the Control room.'],
   sugLead: ['%s önerir', '%s proposes'], sugWhy: ['hedefte “%s” geçiyor', 'the goal says “%s”'], sugPlan: ['Tipik plan', 'A typical plan'],
   sugNoCost: ['Bütçe tahmini için henüz biten kilometre taşı yok.', 'No finished milestones yet to price the work.'],
-  budget: ['Tahmini bütçe', 'Estimated cost'], archive: ['Arşiv', 'Archive'], arcTitle: ['Arşiv: şirketin hafızası', 'Archive: what the company knows'],
+  budget: ['Tahmini bütçe', 'Estimated cost'], archive: ['Arşiv', 'Archive'], skills: ['Beceriler', 'Skills'], arcTitle: ['Arşiv: şirketin hafızası', 'Archive: what the company knows'],
   arcEmpty: ['Henüz ekip yok; ilk işi verdiğinde arşiv dolmaya başlar.', 'No crews yet; the archive fills from the first job.'],
   arcSearch: ['Ara…', 'Search…'], arcGoals: ['Hedefler', 'Goals'], arcMs: ['Kilometre taşları', 'Milestones'], arcDec: ['Kararlar', 'Decisions'],
   arcRep: ['Raporlar', 'Reports'], k_goal: ['hedef', 'goal'], k_plan: ['plan', 'plan'], k_decision: ['karar', 'decision'], k_replan: ['yeniden plan', 'replan'],
@@ -1344,6 +1345,7 @@ function archiveItems(v, tab, q) {
     .map(e => item('<b>' + esc(who(e.speaker)) + '</b><span>' + esc(when(e.ts)) + '</span><span>' + esc(TX['k_' + e.kind] ? t('k_' + e.kind) : e.kind) + '</span>', tab === 'rep' ? e.text : clip(e.text, 500), tab === 'rep')).join('');
 }
 $('#archive').onclick = () => archiveDlg();
+$('#skillsBtn').onclick = () => { location.href = '/skills'; };
 $('#veil').addEventListener('click', e => { if (e.target.id === 'veil') closeDlg(); });
 function settingsDlg(hello) {
   openDlg('<h2>' + esc(hello ? t('setHello') : t('setTitle')) + '</h2><label>' + esc(t('setBoss')) + '<input id="sBoss" maxlength="24"></label>' +

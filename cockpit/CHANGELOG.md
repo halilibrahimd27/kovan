@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.30.0 — 2026-12-11
+
+**The skill market**
+- **`/skills`:** 2,265 skills from 31 of the most-starred open-source skill collections — Superpowers, Anthropic,
+  gstack, Addy Osmani's agent skills, Cloudflare's security audit, Trail of Bits, Google, Microsoft, OpenAI, Sentry,
+  HashiCorp, Hugging Face and more — searchable by words, department (security, testing, review, DevOps, front end,
+  back end, docs, planning, development) and source, with each source's stars and licence. **Read** shows a skill's
+  SKILL.md before you install it; **Install** puts it in your library; **Give to a role** adds it to a role of a crew
+  (the Skills setting) without opening the crew. Linked from the sessions page, the crew settings and the office.
+- **Pinned, from the source:** the catalogue (`kovan/skill_catalog.json`, built by `scripts/build-skill-catalog.py`)
+  keeps an index only — name, description, path, licence, department — and the commit it was read at. A skill
+  installs from its own repository at that commit (a shallow fetch of its folder), so what you read is what you get,
+  and the folder records where it came from (`.kovan-source.json`: repository, commit, licence, scan). Left out of the
+  catalogue: skills without a licence that lets you use them, link-only lists, and a second copy of a name another
+  source already publishes.
+- **Scanned before every install** (`kovan/skillscan.py`), from the market, a folder or a git URL: hidden text (Unicode
+  tag characters, bidi controls, runs of zero-width characters), instructions aimed at the agent rather than the task
+  (drop your instructions, hide this from the user, skip the permission checks), scripts that download and run code or
+  decode and run hidden data, credentials read by code that also sends data. A high finding stops the install until
+  you force it; the rest are shown as worth a read. It is a heuristic, not a verdict: read a skill before you add it.
+- **CLI:** `kovan --skill-search [WORDS]`, `kovan --skill-add <owner/repo/name | name | folder | git URL> [--force]`,
+  `kovan --skill-remove NAME`. Published skills with a YAML block description (`description: >`) are read correctly,
+  and a name like `Code Review` becomes `code-review`.
+
 ## 0.29.1 — 2026-12-10
 
 - **Fewer needless questions in the Safe policy:** a `sed` that only prints, deletes or substitutes on its output

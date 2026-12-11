@@ -477,6 +477,25 @@ kovan --skill-add https://github.com/<org>/<repo>    # the same from a git repos
 Your skills live in `~/.config/kovan/skills/` and win over a bundled skill of the same name. Linked files are not
 copied. A skill is instructions your roles follow, with their permissions: read it before you add it.
 
+**The skill market** (`/skills`, or *Skills* on the sessions page and in the office) lists 2,265 skills from 31 of
+the most-starred open-source collections — among them Superpowers, Anthropic's skills, gstack, Addy Osmani's agent
+skills, Cloudflare's security audit, Trail of Bits, Google, Microsoft, OpenAI, Sentry and HashiCorp. Search by words,
+department or source; **Read** shows the SKILL.md, **Install** fetches the skill from its own repository at the commit
+the catalogue pins, and **Give to a role** adds it to a crew role's Skills.
+
+```bash
+kovan --skill-search security audit              # the market, most-starred sources first
+kovan --skill-add trailofbits/skills/<name>      # one skill from the market, at its pinned commit
+kovan --skill-remove <name>
+```
+
+Every install — from the market, a folder or a git URL — is scanned first: hidden text (invisible Unicode, bidi
+controls), instructions aimed at the agent instead of the task ("ignore your instructions", "don't tell the user",
+"skip the permission checks"), scripts that download and run code, code that reads credentials and sends data. A high
+finding stops the install until you pass `--force` (or confirm in the market). The scan is a first look, not a
+verdict. The catalogue is rebuilt with `scripts/build-skill-catalog.py`; it keeps only an index and the commits, never
+the skills themselves, and leaves out skills whose licence does not let you use them.
+
 ### The company archive
 
 A crew's work used to be forgotten when its goal ended: the next goal, or the next crew in the same folder, met the

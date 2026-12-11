@@ -84,6 +84,7 @@ nav.tabs button{border:0;background:none;color:var(--muted);padding:9px 11px;bor
 nav.tabs button:hover{color:var(--text)}
 nav.tabs .office-link{margin-left:auto;color:var(--muted);text-decoration:none;padding:6px 11px;border:1px solid var(--line);border-radius:8px;white-space:nowrap}
 nav.tabs .office-link:hover{color:var(--text);border-color:var(--text)}
+nav.tabs .skills-link{margin-left:6px}
 nav.tabs button.active{color:var(--text);border-bottom-color:var(--accent);font-weight:600}
 nav.tabs .count{font-size:11px;color:var(--faint);margin-left:4px}nav.tabs .count.hot{color:var(--ask)}
 .menu-btn{display:none;border:0;background:none;font-size:18px;cursor:pointer;padding:6px 8px 6px 0;color:var(--muted)}
@@ -713,6 +714,7 @@ a.btn,a.btn:visited{color:var(--text);text-decoration:none;display:inline-flex;a
       <button data-view="feed">Activity</button>
       <button data-view="notes" id="notes-tab">Notes</button>
       <a class="office-link" href="/office" title="The crews as an office: who is working, who waits for you">Office</a>
+      <a class="office-link skills-link" href="/skills" title="Skills from the most-starred open-source collections, scanned before they install">Skills</a>
     </nav>
     <section class="view" id="v-chat">
       <div id="welcome" class="welcome" hidden></div>
@@ -896,7 +898,7 @@ const TR={
   'The Planner starts at the start time.':'Planlayıcı başlama saatinde işe başlar.','Scheduled start':'Zamanlı başlangıç','begins':'başlangıç:','resumes by itself':'kendiliğinden devam:','▶ Start now':'▶ Şimdi başlat','Open the merge request ↗':'Merge request’i aç ↗','Open the pull request ↗':'Pull request’i aç ↗',
   'Security auditor':'Güvenlik denetçisi',
   // navigation and chrome
-  'Office':'Ofis','The crews as an office: who is working, who waits for you':'Ekipler bir ofis olarak: kim çalışıyor, kim seni bekliyor','Chat':'Sohbet','Boardroom':'Toplantı odası','Crews':'Ekipler','Overview':'Genel bakış','Messages':'Mesajlar','Activity':'Etkinlik','Notes':'Notlar',
+  'Office':'Ofis','Skills from the most-starred open-source collections, scanned before they install':'En çok yıldız alan açık kaynak koleksiyonlardan beceriler; kurmadan önce taranır','Skill market':'Beceri pazarı','browse the skill market':'beceri pazarına göz at','The crews as an office: who is working, who waits for you':'Ekipler bir ofis olarak: kim çalışıyor, kim seni bekliyor','Chat':'Sohbet','Boardroom':'Toplantı odası','Crews':'Ekipler','Overview':'Genel bakış','Messages':'Mesajlar','Activity':'Etkinlik','Notes':'Notlar',
   '＋ New session':'＋ Yeni oturum','New session':'Yeni oturum','Desktop notifications':'Masaüstü bildirimleri','Theme':'Tema','Toggle theme':'Temayı değiştir','Language':'Dil',
   'connecting…':'bağlanıyor…','live':'canlı','reconnecting…':'yeniden bağlanıyor…','live · holder offline':'canlı · taşıyıcı çevrimdışı','cannot reach the kovan server':'kovan sunucusuna ulaşılamıyor',
   'demo':'demo','Sessions':'Oturumlar','Jump to a session, run an action, search everything':'Bir oturuma git, bir eylem çalıştır, her yerde ara',
@@ -2268,7 +2270,7 @@ function crewDialog(){const d=$('#crew-dialog'),f=$('#crew-form');f.reset();f.da
 const CD={catalog:null,draft:[],checked:new Set(),uid:0};
 const SKILL_DEFAULTS={tester:['test-design'],security:['security-review'],docs:['docs-writing']};
 function skillNote(){const l=(CD.catalog&&CD.catalog.skills)||[];if(!l.length)return '';
-  return esc(tt('Skill library'))+': '+l.map(x=>'<code title="'+esc(x.description)+'">'+esc(x.name)+'</code>'+(x.source==='yours'?'*':'')).join(' ')+' · <span>'+esc(tt('a role reads a skill only when its task needs it; add your own with kovan --skill-add'))+'</span>';}
+  return esc(tt('Skill library'))+': '+l.map(x=>'<code title="'+esc(x.description)+'">'+esc(x.name)+'</code>'+(x.source==='yours'?'*':'')).join(' ')+' · <span>'+esc(tt('a role reads a skill only when its task needs it; add your own with kovan --skill-add'))+'</span> · <a href="/skills" target="_blank" rel="noopener">'+esc(tt('browse the skill market'))+'</a>';}
 function fillSkills(){document.querySelectorAll('[data-skill-note]').forEach(el=>{el.innerHTML=skillNote();});fillPlugins();}
 // Environment plugins (plugins.py): a checkbox each; a new crew gets the ones found in its folder checked
 function fillPlugins(){const l=(CD.catalog&&CD.catalog.plugins)||[];

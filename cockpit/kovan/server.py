@@ -1826,6 +1826,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.page('index.html')
         if u.path == '/office':
             return self.page('office.html', CSP_OFFICE)
+        if u.path == '/skills':
+            return self.page('skills.html')
         if u.path.startswith('/static/vendor/'):
             name = u.path[len('/static/vendor/'):]
             if name not in VENDOR_FILES:        # a fixed list: no path from the request reaches the file system
@@ -1883,6 +1885,21 @@ class Handler(BaseHTTPRequestHandler):
                 folder = os.path.abspath(os.path.expanduser(arg('dir') or '')) if arg('dir') else ''
                 data = {'plugins': [{k: x[k] for k in ('name', 'description', 'source', 'tools')} for x in plugins.available()],
                         'detected': plugins.detect(folder) if folder and os.path.isdir(folder) else []}
+            elif u.path == '/api/skills/market':
+                from . import skills
+                offset = int(arg('offset')) if arg('offset').isdigit() else 0
+                data = skills.search(arg('q')[:200], arg('dept')[:20], 60, offset)
+                if not offset:
+                    cat = skills.catalog()
+                    data.update(departments=skills.departments(), built=cat.get('built'),
+                                sources=[{k: x.get(k) for k in ('repo', 'title', 'stars', 'license', 'skills')}
+                                         for x in cat.get('sources', [])],
+                                library=[{k: x.get(k) for k in ('name', 'description', 'source', 'origin')}
+                                         for x in skills.library()],
+                                crews=skills.crews_view(CREWS))
+            elif u.path == '/api/skills/preview':
+                from . import skills
+                data = skills.preview(arg('id')[:200])
             elif u.path == '/api/dirs':
                 data = {'dirs': STORE.dir_suggestions()}
             elif u.path == '/api/notes':
@@ -2064,6 +2081,16 @@ class Handler(BaseHTTPRequestHandler):
             return CREWS.act(str(b.get('id') or '')[:40], action, str(b.get('feedback') or '')[:6000 if action == 'next' else 4000],
                              index, bool(b.get('release')), branch=str(b['branch'])[:200] if b.get('branch') else None,
                              name=str(b['name'])[:200] if b.get('name') else None)
+        if path in ('/api/skills/install', '/api/skills/remove') and CFG.demo:
+            raise KovanError('the demo does not change your skill library', 403)
+        if path == '/api/skills/install':
+            from . import skills
+            report = {}
+            names = skills.install(str(b.get('id') or '')[:200], bool(b.get('force')), report)
+            return {'installed': names, 'findings': report}
+        if path == '/api/skills/remove':
+            from . import skills
+            return {'removed': skills.remove(str(b.get('name') or '')[:80])}
         if path == '/api/crew/options':
             return CREWS.update_options(str(b.get('id') or '')[:40], b.get('options'))
         if path == '/api/crew/note':
@@ -2352,8 +2379,12 @@ def build_parser(defaults):
                         'workspace and branch, then exit (read-only; non-zero when something is wrong)')
     p.add_argument('--skills', action='store_true', help='list the skill library crew roles can be given, then exit')
     p.add_argument('--skill-add', metavar='SOURCE',
-                   help='copy skills (folders with a SKILL.md) from a folder or a git URL into your library, then exit; '
-                        'read a skill before you add it — your roles follow it')
+                   help='install skills into your library, then exit: a market id (owner/repo/name, see --skill-search), '
+                        'a folder or a git URL; each is scanned first. Read a skill before you add it — your roles follow it')
+    p.add_argument('--skill-search', metavar='WORDS', nargs='?', const='',
+                   help='search the skill market (published collections, pinned commits), then exit')
+    p.add_argument('--skill-remove', metavar='NAME', help='remove one of your installed skills, then exit')
+    p.add_argument('--force', action='store_true', help='with --skill-add: install even when the scan finds something')
     p.add_argument('--plugins', action='store_true',
                    help='list the environment plugins crews can use (docker, github, gitlab…) and the ones found here, then exit')
     p.add_argument('--archive', metavar='FOLDER', nargs='?', const='.',
@@ -2383,14 +2414,29 @@ def main(argv=None):
     args.notify = defaults.get('notify')
     url = 'http://127.0.0.1:%d' % args.port
 
-    if args.skills or args.skill_add:
+    if args.skill_search is not None:
         from . import skills
-        if args.skill_add:
-            try:
-                names = skills.install(args.skill_add)
-            except KovanError as e:
-                sys.exit('kovan: %s' % e)
-            print('installed into %s: %s' % (tilde(skills.user_dir()), ', '.join(names)))
+        found = skills.search(args.skill_search, limit=50)
+        for x in found['skills']:
+            print('%-44s %-9s %6d★ %-12s %s%s' % (x['id'], x['department'], x['stars'], x['license'],
+                                                  clip(x['description'], 90), '  [installed]' if x['installed'] == 'installed' else ''))
+        print('%d of %d · install one with: kovan --skill-add <id>' % (len(found['skills']), found['total']))
+        return
+    if args.skills or args.skill_add or args.skill_remove:
+        from . import skills
+        try:
+            if args.skill_add:
+                report = {}
+                names = skills.install(args.skill_add, args.force, report)
+                print('installed into %s: %s' % (tilde(skills.user_dir()), ', '.join(names)))
+                for name, findings in sorted(report.items()):
+                    for f in findings:
+                        if f['level'] != 'info' or f['note'].endswith('read them first'):
+                            print('  %s %s: %s%s — %s' % (f['level'], name, f['file'], ':%d' % f['line'] if f['line'] else '', f['note']))
+            if args.skill_remove:
+                print('removed: %s' % skills.remove(args.skill_remove))
+        except KovanError as e:
+            sys.exit('kovan: %s' % e)
         for x in skills.library():
             print('%-24s %-6s %s' % (x['name'], x['source'], x['description']))
         return

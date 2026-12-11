@@ -136,6 +136,13 @@ await open('overview', 300);
 await js(`localStorage.setItem('kovan.lang', 'tr')`);
 await open('board/crew:c7ab1e5f0', 2500);
 await shot('turkish.png');
+// the skill market, in Turkish: departments, sources, the scan
+await cmd('Page.navigate', { url: `${BASE}/skills` });
+await until('document.readyState === "complete" && document.querySelectorAll(".card").length > 10');
+await js(`document.querySelector('[data-d="security"]').click()`);
+await until('document.querySelector("#count").textContent && document.querySelector(".chip.on").dataset.d === "security"');
+await sleep(900);
+await shot('skills.png');
 await js(`localStorage.setItem('kovan.lang', 'en')`);
 
 // 9. Light theme

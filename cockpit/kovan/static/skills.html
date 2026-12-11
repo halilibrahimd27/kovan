@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>kovan · skills</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='4' fill='%231f1d1a'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#f6f6f4;--panel:#fff;--panel2:#f0efeb;--line:#e3e1db;--text:#1d1c1a;--muted:#62605a;--faint:#8d8a83;
+  --accent:#c4623f;--accent-soft:#f6e4dc;--ok:#1e9b62;--ok-soft:#e6f4ea;--warn:#c27c0e;--warn-soft:#fbf1dc;--red:#c93a32;--red-soft:#fdecea;
+  --code:#f1f0ec;--shadow:0 1px 2px rgba(20,18,14,.05),0 2px 8px rgba(20,18,14,.05)}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1b19;--panel:#242320;--panel2:#2c2b27;--line:#34322e;--text:#ebe9e4;--muted:#a8a59e;
+  --faint:#75726b;--accent:#e2876a;--accent-soft:#3a2a23;--ok:#3cc486;--ok-soft:#1d3325;--warn:#e6a640;--warn-soft:#3a2f1a;
+  --red:#e5625a;--red-soft:#3d2220;--code:#2c2b27;--shadow:none}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);padding:1px 5px;border-radius:4px}
+a{color:var(--accent)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:14px 24px 12px}
+.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top h1{font-size:18px;margin:0;font-weight:650;letter-spacing:-.01em}
+.top h1 a{color:var(--muted);text-decoration:none;font-weight:500}
+.top .links{margin-left:auto;display:flex;gap:12px;font-size:13px}
+.lead{color:var(--muted);font-size:13px;margin:4px 0 10px;max-width:980px}
+.bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.bar input[type=search]{flex:1;min-width:240px;max-width:520px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.bar select{padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);max-width:260px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:3px 11px;font-size:12.5px;cursor:pointer;color:var(--muted)}
+.chip b{font-weight:600;color:var(--text);margin-left:4px;font-variant-numeric:tabular-nums}
+.chip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+main{display:grid;grid-template-columns:1fr 300px;gap:20px;padding:18px 24px 40px;align-items:start}
+@media (max-width:980px){main{grid-template-columns:1fr}aside{order:-1}}
+.count{color:var(--muted);font-size:12.5px;margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px;min-height:150px}
+.card h3{margin:0;font:600 13.5px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all}
+.meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--muted)}
+.tag{border-radius:6px;padding:0 6px;background:var(--panel2);white-space:nowrap}
+.tag.dept{background:var(--accent-soft);color:var(--text)}
+.tag.clean{background:var(--ok-soft);color:var(--ok)}
+.tag.medium{background:var(--warn-soft);color:var(--warn)}
+.tag.info{background:var(--panel2)}
+.tag.official{background:transparent;border:1px solid var(--accent);color:var(--accent)}
+.desc{font-size:12.8px;color:var(--text);flex:1;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.acts{display:flex;gap:8px;align-items:center;margin-top:2px}
+.btn{border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:4px 12px;font-size:12.5px;cursor:pointer}
+.btn:hover{border-color:var(--faint)}
+.btn.primary{background:var(--text);color:var(--bg);border-color:var(--text)}
+.btn.primary:disabled{opacity:.5;cursor:default}
+.btn.danger{color:var(--red)}
+.done{color:var(--ok);font-size:12.5px;font-weight:600}
+.more{display:block;margin:16px auto 0}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;position:sticky;top:150px;max-height:calc(100vh - 170px);overflow:auto}
+aside h2{font-size:13.5px;margin:0 0 4px}
+aside p{font-size:12px;color:var(--muted);margin:0 0 10px}
+.lib{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.lib li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;border-top:1px solid var(--line);padding-top:6px}
+.lib li code{flex:none}
+.lib li small{color:var(--muted);display:block}
+.lib li > div:first-child{flex:1;min-width:0}
+.lib li button{flex:none;padding:2px 8px;font-size:11.5px}
+.give{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 2px;flex-basis:100%}
+.give select{font-size:12px;padding:3px 6px;border:1px solid var(--line);border-radius:7px;background:var(--panel);max-width:100%}
+.lib li{flex-wrap:wrap}
+.srcs{font-size:12px;color:var(--muted);margin-top:14px}
+.srcs div{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);width:min(900px,94vw);max-height:88vh;padding:0;box-shadow:0 20px 60px rgba(0,0,0,.25)}
+dialog::backdrop{background:rgba(20,18,14,.35)}
+.dh{display:flex;gap:10px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)}
+.dh h3{margin:0;font:600 14px ui-monospace,Menlo,monospace}
+.dh .sp{flex:1}
+dialog pre{margin:0;padding:14px 16px;white-space:pre-wrap;word-break:break-word;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;max-height:62vh;overflow:auto}
+.warnbox{margin:10px 16px 0;padding:8px 10px;border-radius:8px;background:var(--warn-soft);color:var(--text);font-size:12.5px}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:9px 14px;border-radius:10px;font-size:13px;max-width:80vw;z-index:20;box-shadow:var(--shadow)}
+.toast.err{background:var(--red);color:#fff}
+.empty{color:var(--faint);padding:30px;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1><a href="/">kovan</a> › <span data-t="Skill market">Skill market</span></h1>
+    <div class="links"><a href="/" data-t="Sessions">Sessions</a><a href="/office" data-t="Office">Office</a></div>
+  </div>
+  <p class="lead" id="lead"></p>
+  <div class="bar">
+    <input type="search" id="q" autocomplete="off">
+    <select id="src"></select>
+  </div>
+  <div class="chips" id="depts"></div>
+</header>
+<main>
+  <section>
+    <p class="count" id="count"></p>
+    <div class="grid" id="grid"></div>
+    <button class="btn more" id="more" hidden></button>
+  </section>
+  <aside>
+    <h2 data-t="Your library">Your library</h2>
+    <p data-t="libnote">Installed skills. Give them to a role in a crew's settings (Skills column); a role reads one only when its task needs it.</p>
+    <ul class="lib" id="lib"></ul>
+    <div class="srcs" id="srcs"></div>
+  </aside>
+</main>
+<dialog id="dlg">
+  <div class="dh"><h3 id="dname"></h3><span class="meta" id="dmeta"></span><span class="sp"></span>
+    <a id="dlink" target="_blank" rel="noopener noreferrer" data-t="GitHub">GitHub</a>
+    <button class="btn primary" id="dinstall"></button><button class="btn" id="dclose" data-t="Close">Close</button></div>
+  <div class="warnbox" id="dwarn" hidden></div>
+  <pre id="dtext"></pre>
+</dialog>
+<script>
+'use strict';
+let TOKEN='__TOKEN__';
+const LANG=(()=>{try{const s=localStorage.getItem('kovan.lang');if(s==='tr'||s==='en')return s;}catch(e){}const d='__LANG__';if(d==='tr'||d==='en')return d;return /^tr\b/i.test(navigator.language||'')?'tr':'en';})();
+document.documentElement.lang=LANG;
+const TR={'Skill market':'Beceri pazarı','Sessions':'Oturumlar','Office':'Ofis','Your library':'Kütüphanen','GitHub':'GitHub','Close':'Kapat',
+  libnote:'Kurulu beceriler. Bir ekibin ayarlarında (Beceriler sütunu) bir role ver; rol beceriyi yalnız görevi gerektirdiğinde okur.',
+  lead:'{n} beceri, en çok yıldız alan {s} açık kaynak koleksiyondan; her biri kaynağından, katalogdaki sabit commit\'te kurulur ve kurmadan önce taranır. Beceri, rollerinin uyguladığı talimattır: kurmadan önce oku.',
+  search:'Ara: güvenlik, test, react, terraform, inceleme…',allsrc:'Bütün kaynaklar',all:'Hepsi',
+  count:'{n} beceri',more:'Daha fazla göster',install:'Kur',installed:'Kurulu',remove:'Kaldır',read:'Oku',taken:'Aynı adda başka bir beceri kurulu',
+  clean:'tarama temiz',medium:'okunacak yer var',info:'betik içerir',scripts:'{n} betik',files:'{n} dosya',
+  installing:'Kuruluyor…',done:'Kuruldu: {n}. Bir role vermek için ekip ayarlarındaki Beceriler sütununa adını yaz.',removed:'Kaldırıldı: {n}',
+  force:'Tarama okunması gereken bir şey buldu:\n\n{m}\n\nBeceriyi okudun ve yine de kurmak istiyor musun?',none:'Eşleşen beceri yok.',
+  mine:'senin',bundled:'kovan',plugin:'eklenti',nolib:'Henüz kurulu beceri yok.',sources:'Kaynaklar',reading:'Okunuyor…',
+  warnmed:'Tarama bu beceride okunması gereken yerler buldu: ',built:'katalog {d}',demo:'Demo kütüphaneni değiştirmez.',
+  perskill:'beceri başına lisans',official:'resmî',offtip:'Teknolojinin sahibi (ya da kendi denetimleri için bir güvenlik firması) yayımlıyor',give:'Role ver',giveto:'Ver',pickcrew:'Ekip seç',gave:'{n}, {c} ekibinde {r} rolüne verildi; sonraki turunda okur.',already:'Bu rolde zaten var.',full:'Bir rol en çok 12 beceri alır.',nocrew:'Beceri verilecek ekip yok.',
+  roles:{planner:'Planlayıcı',developer:'Geliştirici',tester:'Testçi',reviewer:'İnceleyici',security:'Güvenlik denetçisi',docs:'Belgeleyici',devops:'DevOps mühendisi',frontend:'Ön yüz geliştirici',backend:'Arka yüz geliştirici',scout:'Kâşif'},
+  depts:{security:'Güvenlik',tester:'Test',reviewer:'İnceleme',devops:'DevOps',frontend:'Ön yüz',backend:'Arka yüz',docs:'Belgeler',planner:'Planlama / ürün',developer:'Geliştirme',business:'İş / yönetim',general:'Genel'}};
+const EN={libnote:'Installed skills. Give them to a role in a crew\'s settings (Skills column); a role reads one only when its task needs it.',
+  lead:'{n} skills from the {s} most-starred open-source collections; each installs from its source at the catalogue\'s pinned commit and is scanned first. A skill is instructions your roles follow: read it before you add it.',
+  search:'Search: security, testing, react, terraform, review…',allsrc:'All sources',all:'All',
+  count:'{n} skills',more:'Show more',install:'Install',installed:'Installed',remove:'Remove',read:'Read',taken:'Another skill of this name is installed',
+  clean:'scan clean',medium:'worth a read',info:'has scripts',scripts:'{n} scripts',files:'{n} files',
+  installing:'Installing…',done:'Installed: {n}. Give it to a role in a crew\'s settings, Skills column.',removed:'Removed: {n}',
+  force:'The scan found something to read first:\n\n{m}\n\nHave you read the skill, and install it anyway?',none:'No skill matches.',
+  mine:'yours',bundled:'kovan',plugin:'plugin',nolib:'No skills installed yet.',sources:'Sources',reading:'Reading…',
+  warnmed:'The scan found parts of this skill worth reading: ',built:'catalogue {d}',demo:'The demo does not change your library.',
+  perskill:'licence per skill',official:'official',offtip:'Published by the company behind the technology (or a security firm, for its own audits)',give:'Give to a role',giveto:'Give',pickcrew:'Choose a crew',gave:'{n} given to {r} in {c}; it reads it from its next turn.',already:'That role has it already.',full:'A role takes at most 12 skills.',nocrew:'No crew to give it to.',
+  depts:{security:'Security',tester:'Testing',reviewer:'Review',devops:'DevOps',frontend:'Front end',backend:'Back end',docs:'Docs',planner:'Planning / product',developer:'Development',business:'Business',general:'General'}};
+const T=LANG==='tr'?TR:EN;
+const t=(k,v)=>{let s=T[k]!==undefined?T[k]:(EN[k]!==undefined?EN[k]:k);for(const x in v||{})s=s.split('{'+x+'}').join(v[x]);return s;};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtStars=n=>n>=1000?(Math.round(n/100)/10+'k').replace('.0k','k'):String(n);
+document.querySelectorAll('[data-t]').forEach(el=>{el.textContent=t(el.dataset.t);});
+$('q').placeholder=t('search');
+let state={q:'',dept:'',src:'',offset:0,items:[],total:0,sources:[],library:[],departments:{},crews:[]};
+
+function toast(msg,err){const d=document.createElement('div');d.className='toast'+(err?' err':'');d.textContent=msg;document.body.appendChild(d);setTimeout(()=>d.remove(),err?7000:4500);}
+async function get(path){const r=await fetch(path,{cache:'no-store'});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j;}
+async function freshToken(){try{const m=(await (await fetch('/skills',{cache:'no-store'})).text()).match(/let TOKEN='([0-9a-f]{32,})'/);if(m&&m[1]!==TOKEN){TOKEN=m[1];return true;}}catch(e){}return false;}
+async function post(path,body,again){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Kovan-Token':TOKEN},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));if(r.status===403&&j.error==='forbidden'&&!again&&await freshToken())return post(path,body,true);
+  if(!r.ok){const e=new Error(j.error||('HTTP '+r.status));e.status=r.status;throw e;}return j;}
+
+async function load(append){
+  const want=(state.q+' '+(state.src?state.src:'')).trim();
+  const j=await get('/api/skills/market?q='+encodeURIComponent(want)+'&dept='+encodeURIComponent(state.dept)+'&offset='+(append?state.offset:0));
+  if(!append){state.items=[];state.offset=0;}
+  if(j.sources){state.sources=j.sources;state.library=j.library||[];state.departments=j.departments||{};state.built=j.built;state.crews=j.crews||[];}
+  let items=j.skills;if(state.src)items=items.filter(x=>x.repo===state.src);
+  state.items=state.items.concat(items);state.total=j.total;state.offset+=j.skills.length;
+  render();
+}
+function render(){
+  const total=state.sources.reduce((a,s)=>a+(s.skills||0),0);
+  $('lead').textContent=t('lead',{n:total,s:state.sources.length})+(state.built?' · '+t('built',{d:state.built}):'');
+  if(!$('src').options.length){$('src').innerHTML='<option value="">'+esc(t('allsrc'))+'</option>'+state.sources.slice().sort((a,b)=>b.stars-a.stars)
+    .map(s=>'<option value="'+esc(s.repo)+'">'+esc(s.title)+' · '+fmtStars(s.stars)+'★ · '+s.skills+'</option>').join('');}
+  const ds=Object.entries(state.departments).sort((a,b)=>b[1]-a[1]);
+  $('depts').innerHTML='<button class="chip'+(state.dept?'':' on')+'" data-d="">'+esc(t('all'))+'<b>'+total+'</b></button>'+
+    ds.map(([d,n])=>'<button class="chip'+(state.dept===d?' on':'')+'" data-d="'+esc(d)+'">'+esc(T.depts[d]||d)+'<b>'+n+'</b></button>').join('');
+  $('count').textContent=t('count',{n:state.src?state.items.length:state.total});
+  $('grid').innerHTML=state.items.length?state.items.map(card).join(''):'<div class="empty">'+esc(t('none'))+'</div>';
+  $('more').hidden=state.src||state.offset>=state.total;$('more').textContent=t('more');
+  const lib=state.library;
+  $('lib').innerHTML=lib.length?lib.map(x=>'<li><div><code>'+esc(x.name)+'</code><small>'+esc(x.source==='yours'?((x.origin&&x.origin.repo)||t('mine')):x.source==='kovan'?t('bundled'):t('plugin')+' · '+x.source)+'</small></div>'+
+    '<button class="btn" data-give="'+esc(x.name)+'">'+esc(t('give'))+'</button>'+
+    (x.source==='yours'?'<button class="btn danger" data-rm="'+esc(x.name)+'">'+esc(t('remove'))+'</button>':'')+'</li>').join(''):'<li>'+esc(t('nolib'))+'</li>';
+  $('srcs').innerHTML='<b>'+esc(t('sources'))+'</b>'+state.sources.slice().sort((a,b)=>b.stars-a.stars).map(s=>'<div><a href="https://github.com/'+esc(s.repo)+'" target="_blank" rel="noopener noreferrer">'+esc(s.repo)+'</a><span>'+fmtStars(s.stars)+'★ · '+esc(s.license||t('perskill'))+'</span></div>').join('');
+}
+function scanTag(x){if(x.scan==='medium')return '<span class="tag medium" title="'+esc((x.notes||[]).join(' · '))+'">'+esc(t('medium'))+'</span>';
+  if(x.scripts)return '<span class="tag info">'+esc(t('scripts',{n:x.scripts}))+'</span>';return '<span class="tag clean">'+esc(t('clean'))+'</span>';}
+function action(x){if(x.installed==='installed')return '<span class="done">✓ '+esc(t('installed'))+'</span>';
+  if(x.installed==='name_taken')return '<span class="muted" style="font-size:12px">'+esc(t('taken'))+'</span>';
+  return '<button class="btn primary" data-in="'+esc(x.id)+'">'+esc(t('install'))+'</button>';}
+function card(x){
+  return '<article class="card"><h3>'+esc(x.name)+'</h3><div class="meta"><span class="tag dept">'+esc(T.depts[x.department]||x.department)+'</span>'+
+    '<span>'+esc(x.collection)+' · '+fmtStars(x.stars)+'★</span>'+(x.official?'<span class="tag official" title="'+esc(t('offtip'))+'">'+esc(t('official'))+'</span>':'')+'<span class="tag">'+esc(x.license)+'</span>'+scanTag(x)+'</div>'+
+    '<div class="desc">'+esc(x.description)+'</div><div class="acts"><button class="btn" data-rd="'+esc(x.id)+'">'+esc(t('read'))+'</button>'+action(x)+'</div></article>';
+}
+let current=null;
+async function openPreview(id){
+  const x=state.items.find(i=>i.id===id);current=x;$('dname').textContent=x.name;
+  $('dmeta').innerHTML='<span>'+esc(x.repo)+' · '+fmtStars(x.stars)+'★</span><span class="tag">'+esc(x.license)+'</span>'+scanTag(x);
+  $('dwarn').hidden=!(x.notes&&x.notes.length);$('dwarn').textContent=t('warnmed')+(x.notes||[]).join(' · ');
+  $('dtext').textContent=t('reading');$('dlink').href='https://github.com/'+x.repo;
+  $('dinstall').hidden=!!x.installed;$('dinstall').textContent=t('install');$('dinstall').disabled=false;
+  $('dlg').showModal();
+  try{const j=await get('/api/skills/preview?id='+encodeURIComponent(id));$('dtext').textContent=j.text;$('dlink').href=j.url;}
+  catch(e){$('dtext').textContent=e.message;}
+}
+async function install(id,btn){
+  if(btn){btn.disabled=true;btn.textContent=t('installing');}
+  try{let j;
+    try{j=await post('/api/skills/install',{id});}
+    catch(e){if(e.status!==409)throw e;if(!confirm(t('force',{m:e.message})))throw new Error('');j=await post('/api/skills/install',{id,force:true});}
+    toast(t('done',{n:j.installed.join(', ')}));
+    const x=state.items.find(i=>i.id===id);if(x)x.installed='installed';await refreshLib();
+  }catch(e){if(e.message)toast(e.status===403&&/demo/.test(e.message)?t('demo'):e.message,true);if(btn){btn.disabled=false;btn.textContent=t('install');}}
+}
+async function refreshLib(){const j=await get('/api/skills/market?q=%20zzzz-none&offset=0');state.library=j.library||[];state.crews=j.crews||[];render();}
+$('grid').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.rd)openPreview(b.dataset.rd);if(b.dataset.in)install(b.dataset.in,b);});
+const roleTitle=r=>(T.roles&&T.roles[r.key])||r.title;
+function giveForm(li,name){
+  li.querySelector('.give')?.remove();
+  if(!state.crews.length){toast(t('nocrew'),true);return;}
+  const f=document.createElement('div');f.className='give';
+  f.innerHTML='<select data-c><option value="">'+esc(t('pickcrew'))+'</option>'+state.crews.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select><select data-r></select><button class="btn primary" data-go>'+esc(t('giveto'))+'</button>';
+  li.appendChild(f);
+  const cs=f.querySelector('[data-c]'),rs=f.querySelector('[data-r]');
+  const fill=()=>{const c=state.crews.find(x=>x.id===cs.value);rs.innerHTML=c?c.roles.map(r=>'<option value="'+esc(r.key)+'">'+esc(roleTitle(r))+(r.skills.length?' ('+r.skills.length+')':'')+'</option>').join(''):'';};
+  cs.onchange=fill;if(state.crews.length===1){cs.value=state.crews[0].id;fill();}
+  f.querySelector('[data-go]').onclick=async()=>{
+    const c=state.crews.find(x=>x.id===cs.value);if(!c||!rs.value)return;
+    const role=c.roles.find(r=>r.key===rs.value),have=(c.skills[rs.value]||[]);
+    if(have.includes(name)){toast(t('already'));return;}if(have.length>=12){toast(t('full'),true);return;}
+    const skills=Object.assign({},c.skills,{[rs.value]:have.concat([name])});
+    try{await post('/api/crew/options',{id:c.id,options:{skills}});c.skills=skills;role.skills=skills[rs.value];
+      toast(t('gave',{n:name,c:c.name,r:roleTitle(role)}));f.remove();}catch(e){toast(e.message,true);}
+  };
+}
+$('lib').addEventListener('click',async e=>{const g=e.target.closest('[data-give]');if(g){giveForm(g.closest('li'),g.dataset.give);return;}
+  const b=e.target.closest('[data-rm]');if(!b)return;
+  try{const j=await post('/api/skills/remove',{name:b.dataset.rm});toast(t('removed',{n:j.removed}));state.items.forEach(i=>{if(i.name===j.removed)i.installed='';});await refreshLib();}
+  catch(e){toast(e.status===403&&/demo/.test(e.message)?t('demo'):e.message,true);}});
+$('depts').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(!b)return;state.dept=b.dataset.d;load();});
+$('more').addEventListener('click',()=>load(true));
+$('src').addEventListener('change',()=>{state.src=$('src').value;load();});
+let timer;$('q').addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{state.q=$('q').value.trim();load();},220);});
+$('dclose').addEventListener('click',()=>$('dlg').close());
+$('dinstall').addEventListener('click',async()=>{if(!current)return;await install(current.id,$('dinstall'));if(current.installed)$('dinstall').hidden=true;});
+load().catch(e=>toast(e.message,true));
+</script>
+</body>
+</html>
