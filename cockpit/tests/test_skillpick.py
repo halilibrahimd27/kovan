@@ -184,6 +184,35 @@ class CrewTests(Base):
         self.assertEqual(c['skills_auto']['ids'], sorted(c['skills_auto']['ids']))
 
 
+class SettingsTests(Base):
+    def test_turning_it_on_for_a_running_crew_saves_the_picks_and_a_restart_picks_again(self):
+        state = os.path.join(self.tmp, 'crews')
+        skillpick.ENABLED = True
+        saved = server.STORE, server.MANAGER
+        server.STORE = server.MANAGER = type('X', (), {'add_dir': lambda self, d: None, 'limit': None})()
+        try:
+            crews = crew_mod.Crews(state, read_only=False)
+            c = crews.create('Old', 'A Django API', '', 'goal', self.project({'manage.py': ''}),
+                             {'commit': False, 'start_at': 0, 'auto_skills': False})
+            c['options'].pop('auto_skills')          # a crew from before the option
+            crews.save(c)
+            self.assertNotIn('skills_auto', c)
+            crews.update_options(c['id'], {'auto_skills': True})
+            path = os.path.join(state, 'crews', c['id'] + '.json')
+            with open(path, encoding='utf-8') as f:
+                on_disk = json.load(f)
+            self.assertTrue(on_disk['options']['auto_skills'])
+            self.assertIn('django', on_disk['skills_auto']['signals'])
+            # a restart that lost the picks (an earlier kovan) picks again when it loads the crew
+            on_disk.pop('skills_auto')
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(on_disk, f)
+            again = crew_mod.Crews(state, read_only=False).items[c['id']]
+            self.assertIn('django-expert', again['skills_auto']['roles']['developer'])
+        finally:
+            server.STORE, server.MANAGER = saved
+
+
 class ProposalTests(Base):
     def test_the_proposal_shows_the_skills_kovan_would_pick(self):
         crews = crew_mod.Crews(os.path.join(self.tmp, 'crews'), read_only=True)

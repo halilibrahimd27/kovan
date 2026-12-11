@@ -20,11 +20,12 @@ from test_crews import CrewTestCase, fenced  # noqa: E402
 class PluginLibraryTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='kovan-plugin-test-')
-        self.saved = server.CONFIG_DIR
+        self.saved = server.CONFIG_DIR, server.STATE_DIR      # kovan's own picks live in the state folder
         server.CONFIG_DIR = os.path.join(self.tmp, 'config')
+        server.STATE_DIR = os.path.join(self.tmp, 'state')
 
     def tearDown(self):
-        server.CONFIG_DIR = self.saved
+        server.CONFIG_DIR, server.STATE_DIR = self.saved
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def own(self, name, body, link=False):

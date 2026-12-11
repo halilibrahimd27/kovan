@@ -31,11 +31,12 @@ def skill_md(name, description='Does a useful thing for a role.', body='Steps.')
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='kovan-market-test-')
-        self.saved = server.CONFIG_DIR, skills._catalog, skills._fetch
+        self.saved = server.CONFIG_DIR, server.STATE_DIR, skills._catalog, skills._fetch
         server.CONFIG_DIR = os.path.join(self.tmp, 'config')
+        server.STATE_DIR = os.path.join(self.tmp, 'state')
 
     def tearDown(self):
-        server.CONFIG_DIR, skills._catalog, skills._fetch = self.saved
+        server.CONFIG_DIR, server.STATE_DIR, skills._catalog, skills._fetch = self.saved
         shutil.rmtree(self.tmp, ignore_errors=True)
 
 

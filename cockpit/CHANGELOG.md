@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.31.1 — 2026-12-11
+
+- **Turning `auto_skills` on for a running crew keeps its picks:** the picks were made but saved only with the crew's
+  next change, so a restart in between lost them until the next milestone started. They are now saved with the
+  settings change, and kovan picks again for its working crews when it starts.
+- **Tests:** the ones that read the skill library use a state folder of their own, so the skills kovan installed for
+  your crews do not change their results.
+
 ## 0.31.0 — 2026-12-11
 
 **kovan picks the skills**

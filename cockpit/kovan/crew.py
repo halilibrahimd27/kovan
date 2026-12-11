@@ -1619,9 +1619,11 @@ class Crews:
                             self.items[crew['id']] = crew
                     except (OSError, ValueError):
                         server.log('could not read crew %s' % name)
-            # the skills kovan picked for the crews still at work, in case its folder lost some
-            skillpick.ensure(sorted({i for c in self.items.values() if c.get('phase') != 'done'
-                                     and c['options'].get('auto_skills') for i in (c.get('skills_auto') or {}).get('ids') or []}))
+            # kovan picks again for the crews still at work (their files may have changed while it was off) and
+            # installs what its folder lacks; the picks are saved with the crew's next change
+            for c in self.items.values():
+                if c.get('phase') != 'done' and c['options'].get('auto_skills'):
+                    self.repick(c)
         self.reindex()
 
     def repick(self, crew, install=True):
@@ -2040,11 +2042,11 @@ class Crews:
                 crew['resume_at'] = now_ms()        # look again: the next task pauses once more if it still has to
             self.trace(crew, 'action', by='you', action='settings', changed=changed,
                        options={k: crew['options'].get(k) for k in changed})
+            if 'auto_skills' in changed:
+                self.repick(crew)               # before the line below, which saves the crew with its picks
             self.say(crew, 'you', 'Settings changed: %s.' % ', '.join(changed), kind='decision')
             if set(changed) & {k for k, _ in doctor.COMMANDS}:
                 self.preflight(crew)
-            if 'auto_skills' in changed:
-                self.repick(crew)
             server.log('action: crew %s settings %s' % (crew_id, ','.join(changed)))
             return self.detail(crew)
 

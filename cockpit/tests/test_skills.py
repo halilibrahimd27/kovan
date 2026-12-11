@@ -26,11 +26,12 @@ def write_skill(root, folder, name, description='Does a thing.', body='Steps.'):
 class LibraryTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix='kovan-skills-test-')
-        self.saved = server.CONFIG_DIR
+        self.saved = server.CONFIG_DIR, server.STATE_DIR      # kovan's own picks live in the state folder
         server.CONFIG_DIR = os.path.join(self.tmp, 'config')
+        server.STATE_DIR = os.path.join(self.tmp, 'state')
 
     def tearDown(self):
-        server.CONFIG_DIR = self.saved
+        server.CONFIG_DIR, server.STATE_DIR = self.saved
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_the_bundled_skills(self):
@@ -94,11 +95,12 @@ class LibraryTests(unittest.TestCase):
 class CrewSkillTests(CrewTestCase):
     def setUp(self):
         super().setUp()
-        self.saved_config = server.CONFIG_DIR
+        self.saved_config = server.CONFIG_DIR, server.STATE_DIR
         server.CONFIG_DIR = os.path.join(self.tmp, 'config')
+        server.STATE_DIR = os.path.join(self.tmp, 'state')
 
     def tearDown(self):
-        server.CONFIG_DIR = self.saved_config
+        server.CONFIG_DIR, server.STATE_DIR = self.saved_config
         super().tearDown()
 
     def team_crew(self, **opts):
