@@ -1,6 +1,7 @@
 """Round trips: which tool calls only read, and how a session counts the requests of a turn."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -97,6 +98,184 @@ class TripTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class HeldTurnTests(unittest.TestCase):
+    """A role that asks a subagent (the scout) without waiting and ends its turn: Claude Code goes on with the turn when
+    the subagent reports, so kovan holds the first answer and adds both parts up."""
+
+    def session(self, known=True):
+        s = server.ManagedSession('t-held', 'held', False, '/tmp')
+        s.model_seen = {} if known else None
+        s.status = 'working'
+        return s
+
+    def result(self, s, text, main, models, error=False):
+        keys = ('inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens')
+        s.handle({'type': 'result', 'result': text, 'is_error': error, 'duration_ms': 1000,
+                  'usage': dict(zip(('input_tokens', 'output_tokens', 'cache_read_input_tokens',
+                                     'cache_creation_input_tokens'), main)),
+                  'modelUsage': {m: dict(zip(keys, v)) for m, v in models.items()}})
+
+    def scout_runs(self, s):
+        s.handle({'type': 'system', 'subtype': 'task_started', 'task_id': 'a1', 'task_type': 'local_agent',
+                  'is_backgrounded': True})
+        s.handle({'type': 'system', 'subtype': 'background_tasks_changed', 'tasks': [
+            {'task_id': 'a1', 'task_type': 'local_agent'}, {'task_id': 'b1', 'task_type': 'local_bash'}]})
+
+    def test_an_answer_given_while_the_scout_runs_waits_for_its_report(self):
+        s = self.session()
+        self.scout_runs(s)
+        self.result(s, '```json\n{"status": "pending"}\n```', (10, 100, 5000, 200),
+                    {'opus': (10, 100, 5000, 200), 'sonnet': (5, 50, 1000, 100)})
+        self.assertEqual(s.status, 'working')
+        self.assertIsNotNone(s.held_at)
+        self.assertFalse(s.held_too_long())
+        s.handle({'type': 'system', 'subtype': 'task_notification', 'task_id': 'a1', 'status': 'completed'})
+        s.handle({'type': 'system', 'subtype': 'background_tasks_changed',
+                  'tasks': [{'task_id': 'b1', 'task_type': 'local_bash'}]})       # a dev server may go on running
+        self.assertEqual(s.agent_tasks, set())
+        self.result(s, 'done', (2, 40, 6000, 50), {'opus': (12, 140, 11000, 250), 'sonnet': (9, 90, 3000, 150)})
+        self.assertEqual((s.status, s.held_at, s.last_result), ('ready', None, 'done'))
+        u = s.last_usage
+        self.assertEqual((u['in'], u['out'], u['cache_read'], u['cache_write'], u['ms']), (12, 140, 11000, 250, 2000))
+        self.assertEqual(u['helpers'], {'in': 9, 'out': 90, 'cache_read': 3000, 'cache_write': 150})   # the scout's
+        s.handle({'type': 'user', 'message': {'content': 'next task'}})                # a new prompt: a new turn
+        self.result(s, 'ok', (1, 10, 100, 0), {'opus': (13, 150, 11100, 250), 'sonnet': (9, 90, 3000, 150)})
+        self.assertEqual((s.last_usage['in'], s.last_usage['out'], s.last_usage.get('helpers')), (1, 10, None))
+
+    def test_a_held_answer_is_taken_when_no_report_follows(self):
+        s = self.session()
+        self.scout_runs(s)
+        self.result(s, 'waiting for the scout', (1, 1, 1, 1), {'opus': (1, 1, 1, 1)})
+        s.held_at -= server.HELD_LIMIT + 1
+        self.assertTrue(s.held_too_long())
+        s = self.session()
+        self.scout_runs(s)
+        self.result(s, 'error', (1, 1, 1, 1), {'opus': (1, 1, 1, 1)}, error=True)   # an error is not held
+        self.assertEqual(s.status, 'ready')
+        s = self.session()
+        s.handle({'type': 'system', 'subtype': 'task_started', 'task_id': 'f1', 'task_type': 'local_agent',
+                  'is_backgrounded': False})                                     # a scout the role waited for
+        self.assertEqual(s.agent_tasks, set())
+        s.handle({'type': 'system', 'subtype': 'task_started', 'task_id': 'a2', 'task_type': 'local_agent',
+                  'is_backgrounded': True})
+        s.handle({'type': 'system', 'subtype': 'task_updated', 'task_id': 'a2', 'patch': {'status': 'killed'}})
+        self.assertEqual(s.agent_tasks, set())
+
+    def test_helpers_need_known_totals(self):
+        s = self.session(known=False)                 # a session kovan found running: its totals so far are unknown
+        self.result(s, 'a', (1, 1, 100, 0), {'opus': (50, 50, 9000, 10)})
+        self.assertNotIn('helpers', s.last_usage)
+        s.handle({'type': 'user', 'message': {'content': 'go on'}})
+        self.result(s, 'b', (1, 1, 100, 0), {'opus': (51, 51, 9100, 10)})
+        self.assertNotIn('helpers', s.last_usage)    # grew by exactly the main thread's usage
+        s.handle({'type': 'user', 'message': {'content': 'again'}})
+        self.result(s, 'c', (1, 1, 100, 0), {'opus': (2, 1, 100, 0), 'haiku': (5, 5, 500, 0)})   # a new process
+        self.assertEqual(s.last_usage['helpers'], {'in': 6, 'out': 5, 'cache_read': 500, 'cache_write': 0})
+
+    def test_the_department_pays_for_its_helpers(self):
+        from kovan import crew as crew_mod
+        crews = crew_mod.Crews.__new__(crew_mod.Crews)
+        c = {'id': 'c', 'options': {}, 'plan': None}
+        crews.note_reading = lambda *a: None
+        crews.add_usage(c, 'developer', {'in': 1, 'out': 2, 'cache_read': 30, 'cache_write': 4, 'ms': 5,
+                                         'helpers': {'in': 10, 'out': 20, 'cache_read': 300, 'cache_write': 40}}, None)
+        row = c['usage']['roles']['developer']
+        self.assertEqual((row['in'], row['out'], row['cache_read'], row['cache_write'], row['helpers']),
+                         (11, 22, 330, 44, 370))
+
+
+class ScoutGuardTests(unittest.TestCase):
+    """The PreToolUse guard (scoutguard.py) that turns a coding role's long run of searches to the scout."""
+
+    def setUp(self):
+        from kovan import scoutguard
+        self.sg = scoutguard
+
+    def msg(self, mid, *calls, ctx=0, side=False):
+        lines = []
+        for i, (name, inp) in enumerate(calls):
+            d = {'type': 'assistant', 'message': {'id': mid, 'content': [
+                {'type': 'tool_use', 'id': '%s-%d' % (mid, i), 'name': name, 'input': inp}]}}
+            if ctx:
+                d['message']['usage'] = {'input_tokens': 10, 'cache_read_input_tokens': ctx, 'cache_creation_input_tokens': 0}
+            if side:
+                d['isSidechain'] = True
+            lines.append(json.dumps(d))
+            lines.append(json.dumps({'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'x'}]}}))
+        return lines
+
+    def searches(self, n, start=0, ctx=120000):
+        out = []
+        for i in range(start, start + n):
+            out += self.msg('s%d' % i, ('Bash', {'command': 'cd svc && grep -rn "Foo%d" src | head; sed -n 1,40p a.java' % i}),
+                            ctx=ctx)
+        return out
+
+    def ask(self, lines, tool='Bash', inp=None, **event):
+        return self.sg.decide(dict({'tool_name': tool, 'tool_input': inp or {'command': 'git grep -n Bar'}}, **event), lines)
+
+    def test_after_a_few_searches_the_next_one_goes_to_the_scout(self):
+        self.assertIsNone(self.ask(self.searches(3)))
+        out = self.ask(self.searches(4))['hookSpecificOutput']
+        self.assertEqual((out['hookEventName'], out['permissionDecision']), ('PreToolUse', 'deny'))
+        reason = out['permissionDecisionReason']
+        self.assertTrue(reason.startswith(self.sg.MARK))
+        self.assertIn('4 searches since you last changed something', reason)
+        self.assertIn('about 120k tokens now', reason)
+        self.assertIn('subagent_type "scout"', reason)
+        self.assertIsNotNone(self.ask(self.searches(9), tool='Grep', inp={'pattern': 'x'}))
+        self.assertIsNotNone(self.ask(self.searches(9), tool='Glob', inp={'pattern': '**/*.go'}))
+
+    def test_reading_editing_and_running_are_never_refused(self):
+        lines = self.searches(9)
+        for tool, inp in (('Read', {'file_path': 'a.java'}), ('Bash', {'command': 'sed -n 10,80p a.java'}),
+                          ('Edit', {'file_path': 'a.java'}), ('Bash', {'command': 'make test'}),
+                          ('Agent', {'subagent_type': 'scout', 'prompt': 'where is Foo used?'})):
+            self.assertIsNone(self.ask(lines, tool, inp), tool)
+
+    def test_a_change_a_command_or_a_scout_answer_starts_a_new_stretch(self):
+        for tool, inp in (('Edit', {'file_path': 'a.java'}), ('Bash', {'command': 'make test'}),
+                          ('Agent', {'subagent_type': 'scout', 'prompt': 'where is Foo used?'})):
+            lines = self.searches(6) + self.msg('x', (tool, inp)) + self.searches(3, 10)
+            self.assertIsNone(self.ask(lines), tool)
+            self.assertIsNotNone(self.ask(lines + self.searches(1, 20)), tool)
+
+    def test_reads_between_searches_neither_count_nor_end_the_stretch(self):
+        lines = []
+        for i in range(4):
+            lines += self.searches(1, i) + self.msg('r%d' % i, ('Read', {'file_path': 'b%d.java' % i}))
+        self.assertIsNotNone(self.ask(lines))
+        self.assertIsNone(self.ask(self.searches(2) + self.msg('r', ('Read', {'file_path': 'b.java'})) * 3))
+
+    def test_the_scout_s_own_searches_go_ahead(self):
+        self.assertIsNone(self.ask(self.searches(9), tool='Grep', inp={'pattern': 'x'}, agent_id='a1', agent_type='scout'))
+        side = []
+        for i in range(8):
+            side += self.msg('side%d' % i, ('Grep', {'pattern': 'x'}), side=True)
+        self.assertIsNone(self.ask(side + self.searches(2)))         # subagent lines are not the role's searches
+
+    def test_the_request_making_the_call_is_not_counted_against_it(self):
+        lines = self.searches(3) + self.msg('now', ('Bash', {'command': 'rg Foo'}), ('Grep', {'pattern': 'Bar'}))
+        self.assertIsNone(self.ask(lines, tool_use_id='now-0'))          # its parallel calls get the same answer
+        self.assertIsNone(self.ask(lines, tool='Grep', inp={'pattern': 'Bar'}, tool_use_id='now-1'))
+        self.assertIsNotNone(self.ask(lines))                             # written before: it counts as the 4th
+
+    def test_a_broken_event_or_transcript_fails_open(self):
+        self.assertIsNone(self.ask(['not json', '{"type": "assistant"}']))
+        proc = subprocess.run([sys.executable, os.path.join(os.path.dirname(self.sg.__file__), 'scoutguard.py')],
+                              input='{"tool_name": "Bash", "tool_input": {"command": "grep x"}, "transcript_path": "/nope"}',
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual((proc.returncode, proc.stdout), (0, ''))
+        path = os.path.join(tempfile.mkdtemp(prefix='kovan-scoutguard-'), 't.jsonl')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('\n'.join(self.searches(5)) + '\n')
+        proc = subprocess.run([sys.executable, os.path.join(os.path.dirname(self.sg.__file__), 'scoutguard.py')],
+                              input=json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'grep -rn x .'},
+                                                'transcript_path': path}),
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(json.loads(proc.stdout)['hookSpecificOutput']['permissionDecision'], 'deny')
 
 
 class TripGuardTests(unittest.TestCase):

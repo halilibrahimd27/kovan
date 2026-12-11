@@ -939,6 +939,45 @@ class LeanCrewTests(CrewTestCase):
         self.assertNotIn('--strict-mcp-config', dev['extra_args'])
         self.assertIsNone(crew.role_tools(c, 'scout'))
 
+    def test_a_long_run_of_the_developer_s_searches_goes_to_the_scout(self):
+        c = self.new(scout=True, tester=True)
+        self.assertTrue(c['options']['scout_first'])
+        dev = self.to_developer(c)
+        hooks = self.settings(self.launch_of('Developer'))['hooks']['PreToolUse']
+        self.assertIn('readguard.py', hooks[0]['hooks'][0]['command'])
+        guard = [h for h in hooks if 'scoutguard.py' in h['hooks'][0]['command']]
+        self.assertEqual([h['matcher'] for h in guard], ['Bash|Grep|Glob'])
+        self.assertTrue(os.path.isfile(shlex.split(guard[0]['hooks'][0]['command'])[1]))
+        self.assertIn('Explore through the scout', dev.sent[0])                 # the charter says why
+        self.role(c, 'developer').reply(fenced({'status': 'done', 'summary': 'ok'}))
+        self.drive(c, self.waiting_on(c, 'tester'))
+        self.assertNotIn('scoutguard.py', json.dumps(self.settings(self.launch_of('Tester'))))
+        self.assertIn('scout_first', crew.EDITABLE_OPTIONS)
+        self.assertNotIn('scoutguard.py', crew.role_settings(c))                 # the scout's own session
+        c['options']['scout'] = False                                             # no scout: nothing to turn to
+        self.assertNotIn('scoutguard.py', crew.role_settings(c, 'developer'))
+        self.assertNotIn('Explore through the scout', crew.charter(c, 'developer'))
+
+    def test_an_answer_held_for_the_scout_is_taken_once_final(self):
+        c = self.new(scout=True, tester=True)
+        dev = self.to_developer(c)
+        dev.reply(fenced({'status': 'pending', 'summary': 'waiting for the scout'}))
+        dev.status, held = 'working', [False]          # the scout it asked without waiting still runs
+        dev.held_too_long = lambda: held[0]
+        for _ in range(3):
+            self.crews.tick()
+        self.assertEqual((c['wait'] or {}).get('role'), 'developer')
+        held[0] = True                                  # no report followed: kovan takes the answer as it is
+        self.drive(c, lambda _: (c.get('wait') or {}).get('role') != 'developer')
+
+    def test_a_crew_from_before_keeps_searching_itself(self):
+        c = self.new(scout=True)
+        del c['options']['scout_first']                   # as a crew saved by an earlier kovan
+        dev = self.to_developer(c)
+        self.assertNotIn('scoutguard.py', json.dumps(self.settings(self.launch_of('Developer'))))
+        self.assertIn('subagent_type "scout"', dev.sent[0])
+        self.assertNotIn('Explore through the scout', dev.sent[0])
+
     def test_roles_start_lean_and_the_developer_gets_the_scout(self):
         c = self.new(scout=True, tester=True)
         dev = self.to_developer(c)

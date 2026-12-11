@@ -31,7 +31,7 @@ from .crew_text import (TR_ROLE, OPTION_TR, _role, TR_LINES, TR_REASONS, PREFLIG
 from .policy import (FILE_TOOLS, FREE_TOOLS, WEB_TOOLS, SECRET_FILE, SAFE_COMMAND, QUIET, BENIGN_TAILS, FORBIDDEN,
     ALLOWED_FORBIDDEN, SHELL_CHARS, FORBIDDEN_WORDS, ALLOWED_FORBIDDEN_WORDS, SEPARATORS, READ_ONLY, RG_UNSAFE,
     FIND_UNSAFE, mask_quoted, segments, path_args, SED_PRINT, read_only, match_pattern)  # noqa: F401
-from .prompts import (ECONOMY, SCAN_NOTE, SCOUT_AGENT_PROMPT, SCOUT_NOTE, CONTINUE, LANGUAGE_NOTE, CONTRACT,
+from .prompts import (ECONOMY, SCAN_NOTE, SCOUT_AGENT_PROMPT, SCOUT_NOTE, SCOUT_FIRST_NOTE, CONTINUE, LANGUAGE_NOTE, CONTRACT,
     CHARTERS, ROLE_PRESETS, TEMPLATES, STAGE_RULES, HANDOFF_DEVELOP, HANDOFF_TEST, HANDOFF_READ, _digest,
     PROMPT_VERSION, prompt_sha)  # noqa: F401
 
@@ -69,6 +69,8 @@ DEFAULT_OPTIONS = {'tester': False, 'plan_approval': True, 'milestone_approval':
                    'scout': True,           # a read-only session on a cheaper model briefs the Developer per milestone
                    'scout_model': 'sonnet',  # the scout's model (also the Developer's search helper)
                    'batch_nudge': False,    # remind a role inside its turn when it reads one thing per request (tripguard.py)
+                   'scout_first': True,     # a long run of a coding role's own searches goes to the scout (scoutguard.py;
+                                            # crews created before it read the option as off: see scout_first)
                    'handoff': True,         # the Developer and the Tester hand over a schemed note, not free prose (crews
                                             # created before it read the option as off: see structured)
                    'lean_tools': True,      # role sessions get only the tools their job needs and no MCP servers (crews
@@ -100,7 +102,7 @@ COMPLEX_OPTIONS = ('models', 'efforts', 'hours', 'allow', 'deny', 'advisor', 'eg
 EDITABLE_OPTIONS = {'models', 'efforts', 'fresh', 'weekly_pause', 'budget', 'quota_pause', 'hours', 'allow', 'deny', 'web',
                     'idle_command', 'check', 'check_timeout', 'max_attempts', 'milestone_approval', 'policy',
                     'push_command', 'commit_trailer', 'advisor', 'start_at', 'replan', 'approver', 'context_window', 'trace', 'auto_next', 'request_command',
-                    'scout', 'scout_model', 'batch_nudge', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report',
+                    'scout', 'scout_model', 'batch_nudge', 'scout_first', 'handoff', 'lean_tools', 'scan_command', 'scan_timeout', 'report',
                     'when_needed', 'routing', 'skills', 'auto_skills', 'shares', 'brain', 'plugins'}
 ADVISOR_ROUNDS = 3          # with the advisor approving: at most this many revisions before the plan waits for you
 UNBLOCK_ROUNDS = 2
@@ -373,6 +375,7 @@ def brain_on(crew):
 
 def charter(crew, role):
     scout = SCOUT_NOTE if scout_on(crew) and writes_code(crew, role) and providers.provider_of(crew, role) == 'claude' else ''
+    scout += SCOUT_FIRST_NOTE if scout_first(crew, role) else ''
     scout += brain.note(crew['dir']) if brain_on(crew) else ''      # before the skills: the same for every role
     if role in CHARTERS:
         return CHARTERS[role] + ECONOMY + scout + skills.note(crew, role) + plugins.note(crew, role)
@@ -1066,6 +1069,13 @@ def scans_for(crew, role):
                 (role.get('preset') == 'security' or role.get('key') == 'security'))
 
 
+def scout_first(crew, role):
+    """Does this role's long run of searches go to the scout (scoutguard.py)? Only a Claude role that writes code and
+    has the scout. Crews created before the option lack the key and keep searching themselves."""
+    return bool(crew['options'].get('scout_first')) and scout_on(crew) and writes_code(crew, role) and \
+        providers.provider_of(crew, role) == 'claude'
+
+
 def scout_model(crew):
     return crew['options'].get('scout_model') or DEFAULT_OPTIONS['scout_model']
 
@@ -1095,16 +1105,19 @@ def _hook_command(script):
     return '%s %s' % (shlex.quote(sys.executable), shlex.quote(os.path.join(os.path.dirname(os.path.abspath(__file__)), script)))
 
 
-def role_settings(crew):
+def role_settings(crew, role=None):
     """The Claude Code settings every role session (and the scout) starts with, as a --settings JSON value: the context
     ceiling, 5-minute cache writes, a cap on inline command output, the read guard (readguard.py) that answers a Read
     of a whole large document with its outline, with ``batch_nudge`` the reminder (tripguard.py) when a role reads one
-    thing per request, the crew's denied commands as deny rules, and for a sandboxed crew the sandbox
-    (sandbox_settings)."""
+    thing per request, with ``scout_first`` the guard (scoutguard.py) that turns a coding role's long run of searches
+    to the scout, the crew's denied commands as deny rules, and for a sandboxed crew the sandbox (sandbox_settings)."""
     settings = {'promptCacheTtl': ROLE_CACHE_TTL, 'bashOutputMaxChars': BASH_OUTPUT_CHARS,
                 'crossSessionInbound': 'refuse',     # other Claude sessions cannot message a role (or wake it up)
                 'hooks': {'PreToolUse': [{'matcher': 'Read', 'hooks': [{
                     'type': 'command', 'timeout': 10, 'command': _hook_command('readguard.py')}]}]}}
+    if role and scout_first(crew, role):
+        settings['hooks']['PreToolUse'].append({'matcher': 'Bash|Grep|Glob', 'hooks': [{
+            'type': 'command', 'timeout': 10, 'command': _hook_command('scoutguard.py')}]})
     if crew['options'].get('batch_nudge'):
         settings['hooks']['PostToolUse'] = [{'matcher': 'Read|Grep|Glob|Bash', 'hooks': [{
             'type': 'command', 'timeout': 10, 'command': _hook_command('tripguard.py')}]}]
@@ -1156,7 +1169,7 @@ def role_tools(crew, role):
 
 
 def role_launch_args(crew, role):
-    args = ['--disallowedTools=' + ','.join(SECRET_RULES), '--settings=' + role_settings(crew)]
+    args = ['--disallowedTools=' + ','.join(SECRET_RULES), '--settings=' + role_settings(crew, role)]
     tools = role_tools(crew, role)
     if tools is not None:
         args += ['--strict-mcp-config', '--tools=' + ','.join(tools)]
@@ -2450,10 +2463,13 @@ class Crews:
         usage = crew.setdefault('usage', {})
         rows = [usage.setdefault('roles', {}).setdefault(role, {})]
         rows.append(m.setdefault('usage', {}) if m is not None else usage.setdefault('planning', {}))
+        helpers = u.get('helpers') or {}     # the role's subagents (the scout it asked): its department pays for them
         for row in rows:
             row['turns'] = row.get('turns', 0) + 1
             for k in ('in', 'out', 'cache_read', 'cache_write', 'ms'):
-                row[k] = row.get(k, 0) + int(u.get(k) or 0)
+                row[k] = row.get(k, 0) + int(u.get(k) or 0) + int(helpers.get(k) or 0)
+            if helpers:
+                row['helpers'] = row.get('helpers', 0) + sum(int(n or 0) for n in helpers.values())
             if trips:       # requests with tool calls (economy.trip_stats); turns measured before 0.15 have none
                 row['measured'] = row.get('measured', 0) + 1
                 for k, key in (('trips', 'trips'), ('read', 'read_trips'), ('parallel', 'parallel_trips')):
@@ -2770,7 +2786,8 @@ class Crews:
         if crew.get('attention'):
             crew['attention'] = None
             self.save(crew)
-        if s.status in ('ready',) and s.last_result_at and s.last_result_at >= wait['sent_at']:
+        held = getattr(s, 'held_too_long', None)
+        if (s.status in ('ready',) or (held and held())) and s.last_result_at and s.last_result_at >= wait['sent_at']:
             crew['wait'] = None
             self.account(crew, wait['role'], s, wait)
             data = extract_json(s.last_result)

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.32.0 — 2026-12-11
+
+**Searches go to the scout**
+- **Where the tokens went:** on Developer turns in a large service about half of the resent context went to requests
+  that each made a search (291 in one milestone, each resending 120–150k tokens, each leaving its output in the
+  context), while the Developer asked its scout 4 times in 8,000 tool calls. Estimated by replaying those turns with
+  the searches answered by the scout, they would have resent 17–66% less on the Developer's model. Reads of files
+  another role had already read were only 8.5% of what was read, so per-file summaries were left out.
+- **`scout_first`** (on for new crews; crews created before keep searching themselves): after four searches since it
+  last changed something, ran a command or asked the scout, a coding role's next search is refused by a PreToolUse
+  hook (`kovan/scoutguard.py`) with the reason and its context size, and goes to the scout as one question. Reading a
+  file is never refused; the scout's own searches go ahead; the hook fails open. The role's charter says why and
+  asks for the scout with `run_in_background` false. In the settings: *Searches go to the scout*.
+- **An answer given while a subagent still runs is held:** Claude Code runs subagents in the background unless asked
+  not to, and a role that ends its turn before the report comes gets it afterwards in a turn of its own — its first
+  answer was taken as final before. kovan now follows the session's background tasks, takes the answer once the turn
+  really ends (or after 20 minutes without a report) and adds up both parts' usage. This applies to every crew.
+- **Subagents' tokens are counted:** what a role's subagents use (the scout it asked, a web fetch) is worked out from
+  Claude Code's per-model totals and added to the role, its department's share and the goal's budget; the trace
+  keeps it under `usage.helpers`.
+
 ## 0.31.1 — 2026-12-11
 
 - **Turning `auto_skills` on for a running crew keeps its picks:** the picks were made but saved only with the crew's

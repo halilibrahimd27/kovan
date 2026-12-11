@@ -29,6 +29,12 @@ SCOUT_AGENT_PROMPT = (
 SCOUT_NOTE = ("\nA read-only `scout` subagent (Agent tool, subagent_type \"scout\") runs on a cheaper model. Give it "
               "broad searches, long documents, logs and \"where is X / how does Y work\" questions; it answers with a "
               "short digest and file:line references. Read files yourself to edit them or to check one detail.")
+# With ``scout_first`` (scoutguard.py): the role explores through the scout, and kovan holds it to that.
+SCOUT_FIRST_NOTE = (" Explore through the scout: every search you make yourself sends your whole context again and stays "
+                    "in it, while the scout's digest costs a few lines. After the brief, put each \"where is / how does / "
+                    "what uses\" question to the scout, several in one question if you have them, and call it with "
+                    "run_in_background set to false so its answer comes back in the same step. A few searches of your "
+                    "own between changes go ahead; kovan turns a longer run of them to the scout.")
 
 
 CONTINUE = ('The crew paused at the usage limit and resumes now. Continue the same task from where you stopped '
@@ -223,7 +229,7 @@ STAGE_RULES = {
 
 
 def _digest():
-    texts = [ECONOMY, SCAN_NOTE, SCOUT_AGENT_PROMPT, SCOUT_NOTE, CONTINUE, LANGUAGE_NOTE, CONTRACT, CHARTERS,
+    texts = [ECONOMY, SCAN_NOTE, SCOUT_AGENT_PROMPT, SCOUT_NOTE, SCOUT_FIRST_NOTE, CONTINUE, LANGUAGE_NOTE, CONTRACT, CHARTERS,
              ROLE_PRESETS, TEMPLATES, STAGE_RULES, HANDOFF_DEVELOP, HANDOFF_TEST, HANDOFF_READ]
     return hashlib.sha256(json.dumps(texts, sort_keys=True, ensure_ascii=False).encode('utf-8')).hexdigest()[:12]
 

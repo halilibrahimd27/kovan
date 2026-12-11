@@ -246,6 +246,24 @@ and most can be changed later under **Settings → Edit** on the crew page:
   boardroom. The Developer starts implementing instead of exploring on its own, more expensive model. While it
   works it can also hand broad searches to the same scout as a subagent. If the scout fails, the Developer simply
   reads the project itself. Its model, or switching it off, is in the crew's settings.
+- **Searches go to the scout** (`scout_first`, on for new crews; crews created before 0.32 search as they did until
+  you switch it on). Every request a role makes sends its whole context again, and a search's output stays in that
+  context for the rest of the milestone. On Developer turns in a large service about half of the resent context went
+  to requests that each made a search — 291 of them in one milestone, at 120–150k tokens each — while the Developer
+  asked the scout 4 times in 8,000 tool calls. An estimate replaying those turns with the searches answered by the
+  scout instead (a digest of a few lines per question) took 17–66% off the Developer's resent context. So a coding role that has
+  made four searches since it last changed something, ran a command or asked the scout gets its next search refused
+  by a PreToolUse hook (`kovan/scoutguard.py`), with the reason and its context size, and puts the question to the
+  scout. Reading a file is never refused, the scout's own searches carry Claude Code's `agent_id` and go ahead, and
+  the hook fails open. The charter tells the role to ask the scout with `run_in_background` false, so the answer
+  comes back in the same step.
+- **A role that asks a subagent without waiting.** Claude Code runs subagents in the background unless asked not to.
+  A role that ends its turn while one still runs gets the subagent's report afterwards, and Claude Code goes on with
+  the turn: its first answer (*"the scout has not reported yet"*) is not its last word. kovan follows the session's
+  background tasks and holds such an answer until the turn really ends (or for 20 minutes without a report), and adds
+  up the usage of both parts. What subagents spend (the scout, a web fetch) is worked out from Claude Code's per-model
+  totals and counted with the role that asked them, so its department's share and the goal's budget pay for it; the
+  trace keeps it apart, under `usage.helpers`.
 - **Allowed and denied commands.** Patterns that roles may run without asking you, one per line. `*` is a glob
   within a word, `**` stands for any arguments, and a URL must be written in the pattern itself:
   `curl ** http://127.0.0.1:18080* **` reaches that port and nothing else. Denied patterns always ask you. They

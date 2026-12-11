@@ -1272,6 +1272,30 @@ class HolderClient:
             log('warning: holder protocol %s, expected %s' % (msg.get('protocol'), HOLDER_PROTOCOL))
 
 
+TASK_ENDED = ('completed', 'failed', 'killed', 'stopped', 'cancelled', 'error')
+HELD_LIMIT = 1200      # seconds a turn's answer waits for a background subagent's report before it is taken as it is
+MODEL_USAGE_KEYS = (('in', 'inputTokens'), ('out', 'outputTokens'), ('cache_read', 'cacheReadInputTokens'),
+                    ('cache_write', 'cacheCreationInputTokens'))
+
+
+def add_turn_usage(acc, usage, helpers):
+    """A result's usage added to the turn's so far (a subagent's report continues a turn with a result of its own);
+    the context is the latest one. Helpers' tokens are kept apart under 'helpers'."""
+    out = dict(usage)
+    if acc:
+        for k in ('in', 'out', 'cache_read', 'cache_write', 'ms'):
+            out[k] = int(acc.get(k) or 0) + int(usage.get(k) or 0)
+        out['context'] = usage.get('context') or acc.get('context')
+    both = dict((acc or {}).get('helpers') or {})
+    for k, n in (helpers or {}).items():
+        both[k] = both.get(k, 0) + n
+    if both:
+        out['helpers'] = both
+    else:
+        out.pop('helpers', None)
+    return out
+
+
 class ManagedSession:
     """A session whose claude process kovan drives (through the holder)."""
 
@@ -1282,6 +1306,10 @@ class ManagedSession:
         self.launch_model, self.launch_effort, self.extra_args = model, effort, list(extra_args or [])
         self.last_result, self.last_result_at = '', None   # final text of the last finished turn (crews read it)
         self.last_usage = None                  # tokens of the last finished turn (crews add them up)
+        self.agent_tasks = set()                # subagents running in the background (a scout asked without waiting)
+        self.held_at = None                     # a turn ended while one of them ran: its answer is not final yet
+        self.turn_acc = None                    # the usage of the turn so far, when a subagent's report continued it
+        self.model_seen = None                  # per-model token totals at the last result (None: not known yet)
         self.last_meta = None                   # per-model tokens and turn count of the last finished turn (crew trace)
         self.turn_tools = []                    # the tool calls of the current turn (crews measure what a role read)
         self.turn_trips = {}                    # message id -> [tool calls, all read-only, context, kind] (economy.count_trip)
@@ -1386,6 +1414,41 @@ class ManagedSession:
                         'threshold': r.get('autoCompactThreshold')}
         self.publish('context', context=self.context)
 
+    def track_task(self, sub, d):
+        """Keep the set of subagents running in the background (Claude Code's task events)."""
+        tid = d.get('task_id')
+        if sub == 'background_tasks_changed':
+            self.agent_tasks = {x.get('task_id') for x in d.get('tasks') or []
+                                if isinstance(x, dict) and x.get('task_type') == 'local_agent' and x.get('task_id')}
+        elif sub == 'task_started':
+            if d.get('task_type') == 'local_agent' and d.get('is_backgrounded') and tid:
+                self.agent_tasks.add(tid)
+        elif sub == 'task_notification' or (d.get('patch') or {}).get('status') in TASK_ENDED:
+            self.agent_tasks.discard(tid)
+
+    def held_too_long(self, now=None):
+        """A held answer (see the result event) that no subagent report followed for HELD_LIMIT seconds: take it."""
+        return bool(self.held_at) and self.status == 'working' and (now or time.time()) - self.held_at > HELD_LIMIT
+
+    def helpers(self, model_usage, main):
+        """The tokens subagents (the scout, a web fetch) used since the last result: Claude Code's per-model totals
+        grow by them and by the main thread's own usage. None when the totals are not known yet (a session kovan
+        found already running) or did not grow beyond the main thread."""
+        now = {}
+        for model, v in (model_usage or {}).items():
+            if isinstance(v, dict):
+                now[model] = {k: int(v.get(src) or 0) for k, src in MODEL_USAGE_KEYS}
+        before, self.model_seen = self.model_seen, now
+        if before is None or not now:
+            return None
+        if any(now.get(m, {}).get(k, 0) < n for m, row in before.items() for k, n in row.items()):
+            before = {}                         # a new process counts from zero
+        out = {}
+        for k, _ in MODEL_USAGE_KEYS:
+            grew = sum(row[k] - before.get(m, {}).get(k, 0) for m, row in now.items())
+            out[k] = max(0, grew - int(main.get(k) or 0))
+        return out if sum(out.values()) else None
+
     def replay_done(self):
         self.replaying = False
         self.publish('status', status=self.status, turn_started_at=self.turn_started_ms())
@@ -1461,7 +1524,9 @@ class ManagedSession:
             return
         if kind == 'system':
             sub = d.get('subtype')
-            if sub == 'init':
+            if sub in ('background_tasks_changed', 'task_started', 'task_notification', 'task_updated'):
+                self.track_task(sub, d)
+            elif sub == 'init':
                 self.model = d.get('model') or self.model
                 self.permission_mode = d.get('permissionMode') or self.permission_mode
             elif sub == 'status':
@@ -1518,6 +1583,7 @@ class ManagedSession:
                 self.tool, self.thinking = None, True
                 self.publish('tool', tool=None)
             elif not (isinstance(content, str) and content.lstrip().startswith('<local-command')):
+                self.turn_acc, self.held_at = None, None        # a new prompt: a new turn
                 self.set_status('working', t)
                 self.publish('received')
             return
@@ -1525,17 +1591,24 @@ class ManagedSession:
             self.last_result, self.last_result_at = str(d.get('result') or ''), (t or time.time())
             u = d.get('usage') or {}
             last = (u.get('iterations') or [{}])[-1] or {}
-            self.last_usage = {'in': u.get('input_tokens') or 0, 'out': u.get('output_tokens') or 0,
-                               'cache_read': u.get('cache_read_input_tokens') or 0,
-                               'cache_write': u.get('cache_creation_input_tokens') or 0, 'ms': d.get('duration_ms') or 0,
-                               'context': sum(last.get(k) or 0 for k in ('input_tokens', 'cache_read_input_tokens',
-                                                                       'cache_creation_input_tokens')) or None}
+            usage = {'in': u.get('input_tokens') or 0, 'out': u.get('output_tokens') or 0,
+                     'cache_read': u.get('cache_read_input_tokens') or 0,
+                     'cache_write': u.get('cache_creation_input_tokens') or 0, 'ms': d.get('duration_ms') or 0,
+                     'context': sum(last.get(k) or 0 for k in ('input_tokens', 'cache_read_input_tokens',
+                                                             'cache_creation_input_tokens')) or None}
+            self.last_usage = self.turn_acc = add_turn_usage(self.turn_acc, usage, self.helpers(d.get('modelUsage'), usage))
             self.last_meta = {'model_usage': d.get('modelUsage'), 'num_turns': d.get('num_turns'),
                               'is_error': d.get('is_error')}
             self.streaming, self.tool, self.thinking = '', None, False
             if self.permissions:
                 self.permissions.clear()
                 self.publish('permission_done', id=None)
+            if self.agent_tasks and not d.get('is_error'):
+                # The role asked a subagent (the scout) without waiting for it and ended its turn. Claude Code goes on
+                # with the turn when the subagent reports, so this answer is not the last word: hold it.
+                self.held_at = t or time.time()
+                return
+            self.held_at = None
             self.set_status('ready')
             summary = re.sub(r'\s+', ' ', re.sub(r'[*`#>|_]', '', str(d.get('result') or '')))
             self.publish('turn_done', error=bool(d.get('is_error')), summary=clip(summary, 240), duration_ms=d.get('duration_ms'))
@@ -1551,6 +1624,7 @@ class ManagedSession:
         else:
             content = text
         self.turn_tools, self.turn_trips = [], {}
+        self.turn_acc, self.held_at = None, None
         # Same shape the IDE integrations send; origin=human marks it as a human prompt in the transcript.
         self.write({'type': 'user', 'message': {'role': 'user', 'content': content}, 'parent_tool_use_id': None,
                     'session_id': self.sid, 'uuid': str(uuid.uuid4()), 'origin': {'kind': 'human'}})
@@ -1708,6 +1782,7 @@ class Manager:
             else:
                 directory = session_directory(directory) if directory else self.dirs[0]
                 s = ManagedSession(str(uuid.uuid4()), (name or '').strip()[:80] or None, False, directory, **launch)
+            s.model_seen = {}             # kovan starts the process: Claude Code's per-model totals start at zero
             self.sessions[s.sid] = s      # register first so the holder's 'session' event is not adopted twice
             try:
                 s.start()

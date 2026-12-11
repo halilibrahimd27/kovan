@@ -49,8 +49,9 @@ tester, reviewer, security, DevOps), and you watch them work in a 3D **office** 
 - **Budgets and accounts.** Give a goal a budget of weekly-limit points and each department a share; Finance
   pauses the crew before a department goes over and closes the books when the goal is done. Crews also pause
   before your 5-hour or weekly limit runs out and work only in the hours you allow.
-- **Token-lean by design.** Fresh sessions per milestone, a cheap scout that writes the Developer's brief, only the
-  tools a role needs, a structured hand-off instead of re-exploring, and a count of where every resent token went.
+- **Token-lean by design.** Fresh sessions per milestone, a cheap scout that writes the Developer's brief and takes
+  its searches (a long run of the Developer's own searches goes to the scout), only the tools a role needs, a
+  structured hand-off instead of re-exploring, and a count of where every resent token went.
 - **Every session on one page.** Live status, what each session is doing and what they tell each other. Continue
   any session in the browser — even one you closed in VS Code — with streaming replies, question cards, tool calls
   and diffs. English and Turkish.
