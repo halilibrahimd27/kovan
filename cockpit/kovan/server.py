@@ -1278,6 +1278,32 @@ MODEL_USAGE_KEYS = (('in', 'inputTokens'), ('out', 'outputTokens'), ('cache_read
                     ('cache_write', 'cacheCreationInputTokens'))
 
 
+def model_rows(model_usage):
+    """Claude Code's per-model totals ({model: {inputTokens, ...}}) as {model: {'in', 'out', 'cache_read', 'cache_write'}}."""
+    return {m: {k: int(v.get(src) or 0) for k, src in MODEL_USAGE_KEYS}
+            for m, v in (model_usage or {}).items() if isinstance(v, dict)}
+
+
+def restored_usage(path):
+    """The per-model totals a process that resumes this transcript starts from: Claude Code writes them in a
+    'cost-state' line when its process ends, and a resumed process counts on from the last one ({} without one)."""
+    rows = {}
+    try:
+        with open(path, 'rb') as f:
+            for line in f:
+                if b'"cost-state"' not in line:
+                    continue
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(d, dict) and d.get('type') == 'cost-state':
+                    rows = model_rows(d.get('modelUsage'))
+    except OSError:
+        return {}
+    return rows
+
+
 def add_turn_usage(acc, usage, helpers):
     """A result's usage added to the turn's so far (a subagent's report continues a turn with a result of its own);
     the context is the latest one. Helpers' tokens are kept apart under 'helpers'."""
@@ -1434,15 +1460,12 @@ class ManagedSession:
         """The tokens subagents (the scout, a web fetch) used since the last result: Claude Code's per-model totals
         grow by them and by the main thread's own usage. None when the totals are not known yet (a session kovan
         found already running) or did not grow beyond the main thread."""
-        now = {}
-        for model, v in (model_usage or {}).items():
-            if isinstance(v, dict):
-                now[model] = {k: int(v.get(src) or 0) for k, src in MODEL_USAGE_KEYS}
+        now = model_rows(model_usage)
         before, self.model_seen = self.model_seen, now
         if before is None or not now:
             return None
         if any(now.get(m, {}).get(k, 0) < n for m, row in before.items() for k, n in row.items()):
-            before = {}                         # a new process counts from zero
+            before = {}                         # a new process, or a resume that did not restore: from zero
         out = {}
         for k, _ in MODEL_USAGE_KEYS:
             grew = sum(row[k] - before.get(m, {}).get(k, 0) for m, row in now.items())
@@ -1762,6 +1785,7 @@ class Manager:
     def start(self, sid=None, name=None, directory=None, permission_mode=None, model=None, effort=None, extra_args=None):
         launch = {'permission_mode': permission_mode, 'model': model, 'effort': effort, 'extra_args': extra_args}
         with self.lock:
+            seen = {}                     # kovan starts the process: Claude Code's per-model totals start at zero
             if sid:
                 if not UUID_RE.match(sid):
                     raise KovanError('invalid session id')
@@ -1779,10 +1803,11 @@ class Manager:
                     raise KovanError('This session is open %s (pid %s). Close it there first, then continue in kovan.'
                                     % (where, c.get('pid')), 409)
                 s = ManagedSession(sid, None, True, t.directory, **launch)
+                seen = restored_usage(t.path)   # ... or, resuming, at the totals its last process left
             else:
                 directory = session_directory(directory) if directory else self.dirs[0]
                 s = ManagedSession(str(uuid.uuid4()), (name or '').strip()[:80] or None, False, directory, **launch)
-            s.model_seen = {}             # kovan starts the process: Claude Code's per-model totals start at zero
+            s.model_seen = seen
             self.sessions[s.sid] = s      # register first so the holder's 'session' event is not adopted twice
             try:
                 s.start()

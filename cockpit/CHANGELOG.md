@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.32.1 — 2026-12-12
+
+**Helpers counted from where a resumed session left off**
+- 0.32.0 counts the tokens of a role's helpers (subagents, and Claude Code's automatic summaries of a long context)
+  as the growth of Claude Code's per-model totals beyond the main thread's own usage. A role session that kovan
+  resumes (`--resume`) does not start those totals at zero: Claude Code writes them in a `cost-state` line of the
+  transcript when its process ends and counts on from the last one. kovan started from zero, so the first answer
+  after a resume showed the session's earlier totals as helpers, and the role's row grew by them (a planner resumed
+  for the next milestone gained 5.3M cache reads that were not that turn's). kovan now starts a resumed session from
+  the last `cost-state` in its transcript; if Claude Code did not restore it, the totals come in lower and kovan
+  counts from zero, as for a new process.
+- Measured on the first night with the in-turn reminder to batch reads: after a reminder the Developer made a
+  request with several calls within three requests in 12 of 22 cases (5 of 41 at the same points the night before,
+  without reminders); the effect lasts a few requests. Requests per tool call fell by about a tenth.
+
 ## 0.32.0 — 2026-12-11
 
 **Searches go to the scout**

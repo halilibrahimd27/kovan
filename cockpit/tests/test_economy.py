@@ -174,6 +174,54 @@ class HeldTurnTests(unittest.TestCase):
         self.result(s, 'c', (1, 1, 100, 0), {'opus': (2, 1, 100, 0), 'haiku': (5, 5, 500, 0)})   # a new process
         self.assertEqual(s.last_usage['helpers'], {'in': 6, 'out': 5, 'cache_read': 500, 'cache_write': 0})
 
+    def test_a_resumed_session_counts_on_from_its_last_totals(self):
+        totals = {'claude-opus-5-5': {'inputTokens': 64, 'outputTokens': 130359, 'cacheReadInputTokens': 5315030,
+                                      'cacheCreationInputTokens': 1033236, 'costUSD': 11.9}}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 't.jsonl')
+            with open(path, 'w') as f:
+                f.write(json.dumps({'type': 'user', 'message': {'content': 'cost-state is only a word here'}}) + '\n')
+                f.write(json.dumps({'type': 'cost-state', 'modelUsage': {'claude-opus-5-5': {'inputTokens': 1}}}) + '\n')
+                f.write(json.dumps({'type': 'cost-state', 'modelUsage': totals}) + '\n')     # the last one counts
+                f.write('{not json "cost-state"\n')
+            seen = server.restored_usage(path)
+            self.assertEqual(server.restored_usage(os.path.join(d, 'missing.jsonl')), {})
+        self.assertEqual(seen, {'claude-opus-5-5': {'in': 64, 'out': 130359, 'cache_read': 5315030,
+                                                    'cache_write': 1033236}})
+        s = self.session()
+        s.model_seen = seen                           # the planner's session, resumed for the next milestone
+        main = (4, 12072, 86778, 94079)
+        self.result(s, 'plan', main, {'claude-opus-5-5': (68, 142431, 5401808, 1127315)})   # restored + this turn
+        self.assertNotIn('helpers', s.last_usage)    # the old totals are not this turn's helpers
+        s = self.session()
+        s.model_seen = seen
+        self.result(s, 'plan', main, {'claude-opus-5-5': main})       # the totals were not restored after all
+        self.assertNotIn('helpers', s.last_usage)
+
+    def test_kovan_resumes_a_session_from_the_totals_its_transcript_left(self):
+        import threading
+        import types
+        import uuid
+        sid = str(uuid.uuid4())
+        old = (server.STORE, server.ManagedSession.start)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, sid + '.jsonl')
+            with open(path, 'w') as f:
+                f.write(json.dumps({'type': 'cost-state', 'modelUsage': {'opus': {'inputTokens': 3, 'outputTokens': 4,
+                                    'cacheReadInputTokens': 5, 'cacheCreationInputTokens': 6}}}) + '\n')
+            server.STORE = types.SimpleNamespace(
+                lock=threading.Lock(), live_sessions=lambda: {}, scan=lambda live: None,
+                transcripts={sid: types.SimpleNamespace(path=path, directory=d)})
+            server.ManagedSession.start = lambda self: None
+            try:
+                m = server.Manager([d])
+                resumed = m.start(sid=sid)
+                fresh = m.start()
+            finally:
+                server.STORE, server.ManagedSession.start = old
+        self.assertEqual(resumed.model_seen, {'opus': {'in': 3, 'out': 4, 'cache_read': 5, 'cache_write': 6}})
+        self.assertEqual(fresh.model_seen, {})
+
     def test_the_department_pays_for_its_helpers(self):
         from kovan import crew as crew_mod
         crews = crew_mod.Crews.__new__(crew_mod.Crews)
